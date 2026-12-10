@@ -1,0 +1,101 @@
+name: build-pdfium-asan
+
+on:
+  workflow_dispatch:
+
+env:
+  PDFIUM_REV: 0e1e2a6f7b72d979f6771d922c61c3c52323632a
+
+jobs:
+  build:
+    name: pdfium-${{ matrix.san }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - san: asan
+            sanargs: is_asan=true
+          - san: ubsan
+            sanargs: is_ubsan=true
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+          free -h
+          nproc
+
+      - name: Checkout pdfium at pinned revision
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          export PATH="$HOME/depot_tools:$PATH"
+          mkdir -p "$HOME/src" && cd "$HOME/src"
+          fetch pdfium
+          cd pdfium
+          git checkout "$PDFIUM_REV"
+          gclient sync -D --no-history
+          git rev-parse HEAD | tee "$HOME/pdfium_head.txt"
+          df -h
+
+      - name: gn gen
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          gn gen "out/${{ matrix.san }}" --args="is_debug=false ${{ matrix.sanargs }} dcheck_always_on=true pdf_enable_v8=true pdf_enable_xfa=true pdf_use_skia=true pdf_enable_fontations=true pdf_use_partition_alloc=true"
+          cp "out/${{ matrix.san }}/args.gn" "$HOME/args_${{ matrix.san }}.gn"
+
+      - name: Build pdfium_test
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          autoninja -C "out/${{ matrix.san }}" pdfium_test 2>&1 | tee "$HOME/build_${{ matrix.san }}.log"
+          df -h
+
+      - name: Validate
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          BIN="out/${{ matrix.san }}/pdfium_test"
+          ls -la "$BIN"
+          sha256sum "$BIN" | tee "$HOME/BINARY_HASHES.txt"
+          {
+            echo "=== sanitizer symbols ==="
+            nm "$BIN" | grep -c "__asan_init" || true
+            nm "$BIN" | grep -c "__ubsan_handle" || true
+          } | tee "$HOME/VALIDATION_RESULTS.txt"
+          cat > /tmp/benign.pdf <<'PDF'
+          %PDF-1.4
+          1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+          2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+          3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj
+          trailer<</Root 1 0 R>>
+          %%EOF
+          PDF
+          export ASAN_OPTIONS=symbolize=1:detect_leaks=0
+          export UBSAN_OPTIONS=symbolize=1:print_stacktrace=1
+          "$BIN" --disable-jpeg-decode /tmp/benign.pdf | tee -a "$HOME/VALIDATION_RESULTS.txt"
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pdfium-${{ matrix.san }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            /home/runner/src/pdfium/out/${{ matrix.san }}/pdfium_test
+            /home/runner/src/pdfium/out/${{ matrix.san }}/args.gn
+            /home/runner/pdfium_head.txt
+            /home/runner/args_${{ matrix.san }}.gn
+            /home/runner/build_${{ matrix.san }}.log
+            /home/runner/BINARY_HASHES.txt
+            /home/runner/VALIDATION_RESULTS.txt

@@ -1,0 +1,285 @@
+name: run-input
+
+# Runs ONE input file (or a short comma-separated list) under the cached ASAN
+# build of pdfium_test at the pinned revision and prints the full symbolized
+# report into the job log. Made for "is this exact input a crash" questions:
+# a mutation fuzzer cannot answer those quickly, this can.
+
+on:
+  workflow_dispatch:
+    inputs:
+      input_path:
+        description: 'path to one file already in the repo, e.g. testing/resources/black.pdf'
+        required: true
+      input_paths:
+        description: 'optional comma-separated list of additional repo paths'
+        required: false
+        default: ''
+      per_file_timeout:
+        description: 'per-file timeout in seconds'
+        required: true
+        default: '120'
+
+env:
+  PDFIUM_REV: 0e1e2a6f7b72d979f6771d922c61c3c52323632a
+  GN_ARGS: is_debug=false is_asan=true dcheck_always_on=true pdf_enable_v8=true pdf_enable_xfa=true pdf_use_skia=true pdf_use_partition_alloc=true
+  CACHE_VERSION: v1
+
+jobs:
+  run-input:
+    name: run-input
+    runs-on: ubuntu-22.04
+    timeout-minutes: 200
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+          nproc
+
+      - name: Compute cache key
+        id: key
+        run: |
+          set -euo pipefail
+          args_hash=$(printf '%s' "$GN_ARGS" | sha256sum | cut -c1-16)
+          echo "args_hash=$args_hash" >> "$GITHUB_OUTPUT"
+          echo "key=pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}-${args_hash}-${ImageVersion:-$(uname -r)}" >> "$GITHUB_OUTPUT"
+          echo "prefix_rev=pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}" >> "$GITHUB_OUTPUT"
+          echo "prefix_img=pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-" >> "$GITHUB_OUTPUT"
+          echo "cache key will be: pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}-${args_hash}-${ImageVersion:-$(uname -r)}"
+
+      - name: Restore compiled output
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/src/pdfium/out/asan
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: |
+            ${{ steps.key.outputs.prefix_rev }}
+            ${{ steps.key.outputs.prefix_img }}
+
+      - name: Checkout pdfium at pinned revision
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          export PATH="$HOME/depot_tools:$PATH"
+          mkdir -p "$HOME/src" && cd "$HOME/src"
+          fetch pdfium
+          cd pdfium
+          git checkout "$PDFIUM_REV"
+          gclient sync -D --no-history
+          git rev-parse HEAD | tee "$HOME/pdfium_head.txt"
+
+      - name: Detect a restored build
+        id: detect
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          have=false
+          if [ -x out/asan/pdfium_test ]; then
+            if out/asan/pdfium_test --show-config > "$HOME/restored-config.txt" 2>&1; then
+              have=true
+            else
+              echo "restored binary exists but does not run:"
+              head -n 5 "$HOME/restored-config.txt"
+            fi
+          else
+            echo "no restored pdfium_test at out/asan/pdfium_test"
+          fi
+          echo "have_build=$have" >> "$GITHUB_OUTPUT"
+          echo "have_build=$have"
+
+      - name: gn gen (cache miss only)
+        if: steps.detect.outputs.have_build != 'true'
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          gn gen out/asan --args="$GN_ARGS"
+
+      - name: Build pdfium_test (cache miss only)
+        if: steps.detect.outputs.have_build != 'true'
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          autoninja -C out/asan pdfium_test 2>&1 | tee "$HOME/build_asan.log"
+
+      - name: Prune build intermediates so the cache stays small (cache miss only)
+        if: steps.detect.outputs.have_build != 'true'
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          echo "before:"; du -sh out/asan
+          find out/asan -type f \( -name '*.o' -o -name '*.a' -o -name '*.d' \) -delete
+          rm -rf out/asan/obj
+          echo "after:"; du -sh out/asan
+
+      - name: Save compiled output (only when we built it)
+        if: steps.detect.outputs.have_build != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/src/pdfium/out/asan
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Build state
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          echo "have_build (restored binary usable): ${{ steps.detect.outputs.have_build }}"
+          echo "gn args: $GN_ARGS"
+          echo "pdfium revision: $(cat "$HOME/pdfium_head.txt")"
+          ls -la out/asan/pdfium_test
+          sha256sum out/asan/pdfium_test
+
+      - name: Run the input under ASAN
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          BIN="out/asan/pdfium_test"
+          OUT="$HOME/runinput"
+          rm -rf "$OUT"; mkdir -p "$OUT/reports" "$OUT/inputs"
+          PT="${PER_FILE_TIMEOUT:-120}"
+          export ASAN_OPTIONS="symbolize=1:detect_leaks=0:abort_on_error=0:exitcode=77"
+          export UBSAN_OPTIONS="symbolize=1:print_stacktrace=1:halt_on_error=0"
+          SYM="$PWD/third_party/llvm-build/Release+Asserts/bin/llvm-symbolizer"
+          if [ -x "$SYM" ]; then export ASAN_SYMBOLIZER_PATH="$SYM"; fi
+          "$BIN" --show-config > "$OUT/binary-config.txt" 2>&1 || true
+          sha256sum "$BIN" > "$OUT/binary-sha256.txt"
+
+          : > "$OUT/paths.txt"
+          add_path() {
+            p=$(printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+            [ -z "$p" ] && return 0
+            printf '%s\n' "$p" >> "$OUT/paths.txt"
+          }
+          add_path "${INPUT_PATH:-}"
+          if [ -n "${INPUT_PATHS:-}" ]; then
+            IFS=',' read -r -a EXTRA <<< "$INPUT_PATHS"
+            for p in "${EXTRA[@]}"; do add_path "$p"; done
+          fi
+
+          echo "--- inputs requested ---"
+          cat "$OUT/paths.txt"
+          echo "--- running ---"
+
+          total=0
+          san=0
+          to=0
+          ab=0
+          np=0
+          nz=0
+          ok=0
+          missing=0
+          : > "$OUT/results.tsv"
+          while IFS= read -r p; do
+            case "$p" in
+              /*|*..*) echo "::error::refusing path outside the repo: $p"; missing=$((missing+1)); continue ;;
+            esac
+            if [ ! -f "$p" ]; then
+              echo "::error::input not found in the checkout: $p"
+              missing=$((missing+1))
+              continue
+            fi
+            total=$((total+1))
+            sha=$(sha256sum "$p" | cut -d' ' -f1)
+            size=$(stat -c %s "$p")
+            name=$(printf '%s' "$p" | tr '/' '_')
+            log="$OUT/reports/$name.log"
+            cp "$p" "$OUT/inputs/$(basename "$p")"
+            timeout -k 10 "$PT" "$BIN" "$p" > "$log" 2>&1
+            rc=$?
+            pages=$(grep -oE 'Processed [0-9]+ pages?' "$log" | head -1 || true)
+            # Outcome is classified, never collapsed into "failed". A timeout and an
+            # input that was never processed are different facts from a clean run.
+            outcome=""
+            hit=no
+            if grep -qE 'AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|runtime error:' "$log"; then
+              outcome="SANITIZER_REPORT"; hit=yes; san=$((san+1))
+            elif [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+              outcome="TIMEOUT"; to=$((to+1))
+            elif [ "$rc" -gt 128 ]; then
+              outcome="ABNORMAL_TERMINATION"; ab=$((ab+1))
+            elif [ -z "$pages" ]; then
+              outcome="NOT_PROCESSED"; np=$((np+1))
+            elif [ "$rc" -ne 0 ]; then
+              outcome="EXIT_NONZERO"; nz=$((nz+1))
+            else
+              outcome="CLEAN"; ok=$((ok+1))
+            fi
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$p" "$sha" "$size" "$rc" "${pages:-none}" "$hit" "$outcome" >> "$OUT/results.tsv"
+            echo
+            echo "=========== input: $p ==========="
+            echo "sha256: $sha"
+            echo "size: $size bytes"
+            echo "processed: $([ -n "$pages" ] && echo "yes (${pages})" || echo "NO - the parser never printed a Processed line")"
+            echo "exit status: $rc"
+            echo "outcome: $outcome"
+            echo "sanitizer report: $hit"
+            echo "--- full output, ASAN stderr included whole (symbolized) ---"
+            cat "$log"
+            echo "--- end of output for $p ---"
+          done < "$OUT/paths.txt"
+
+          echo
+          echo "=========== SUMMARY ==========="
+          echo "inputs run: $total"
+          echo "inputs missing: $missing"
+          echo "verdict CLEAN: $ok"
+          echo "verdict SANITIZER_REPORT: $san"
+          echo "verdict TIMEOUT: $to"
+          echo "verdict ABNORMAL_TERMINATION: $ab"
+          echo "verdict NOT_PROCESSED: $np"
+          echo "verdict EXIT_NONZERO: $nz"
+          echo "pdfium_test sha256: $(cut -d' ' -f1 "$OUT/binary-sha256.txt")"
+          echo "gn args: $GN_ARGS"
+          echo "pdfium revision: $(cat "$HOME/pdfium_head.txt")"
+          echo "--- per input (path sha256 size exit pages sanitizer outcome) ---"
+          cat "$OUT/results.tsv" 2>/dev/null || true
+
+          if [ "$total" -eq 0 ]; then
+            echo "::error::no input was actually run"
+            exit 1
+          fi
+          if [ "$missing" -gt 0 ]; then
+            echo "::error::$missing requested input(s) were missing or rejected, so this run is incomplete"
+            exit 1
+          fi
+
+      - name: Verdict gate
+        if: always()
+        run: |
+          set -uo pipefail
+          OUT="$HOME/runinput"
+          n=$(awk -F'\t' '$7=="SANITIZER_REPORT"' "$OUT/results.tsv" 2>/dev/null | wc -l)
+          bad=$(awk -F'\t' '$7!="CLEAN" && $7!="SANITIZER_REPORT"' "$OUT/results.tsv" 2>/dev/null | wc -l)
+          echo "sanitizer report count: $n"
+          echo "inputs that were not a clean run: $bad"
+          awk -F'\t' '$7!="CLEAN" {print "  "$7": "$1" (exit "$4", pages "$5")"}' "$OUT/results.tsv" 2>/dev/null || true
+          if [ "$n" -gt 0 ]; then
+            echo "::error::$n input(s) produced a sanitizer report - see the full report above"
+            exit 1
+          fi
+          if [ "$bad" -gt 0 ]; then
+            echo "::error::$bad input(s) did not produce a clean run (timeout, abnormal termination, not processed or non-zero exit). This is not a clean result."
+            exit 1
+          fi
+          echo "every input ran and produced a clean result with no sanitizer report"
+
+      - name: Upload input and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: run-input
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            /home/runner/runinput/inputs/
+            /home/runner/runinput/reports/
+            /home/runner/runinput/results.tsv
+            /home/runner/runinput/binary-config.txt
+            /home/runner/runinput/binary-sha256.txt

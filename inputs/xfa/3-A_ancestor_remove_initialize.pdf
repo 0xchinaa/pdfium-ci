@@ -1,0 +1,61 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] /XFA 5 0 R /NeedAppearances false >> /NeedsRendering true >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 0 >>
+stream
+
+endstream
+endobj
+5 0 obj
+<< /Length 1258 >>
+stream
+<?xml version="1.0" encoding="UTF-8"?>
+<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/" xml:space="preserve">
+<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">
+<subform name="root" layout="tb">
+<subform name="container" layout="tb">
+<occur min="1" max="10" initial="3"/>
+<subform name="item" layout="tb">
+<subform name="child" layout="tb">
+<event activity="initialize"><script contentType="application/x-javascript">
+var inst = this.parent; var container = inst.parent; container.instanceManager.removeInstance(0); for (var i = 0; i < 200000; i++) { var a = {x: i}; }
+</script></event>
+</subform>
+<field name="f"><ui><textEdit/></ui></field>
+</subform>
+</subform>
+</subform>
+</template>
+<config xmlns="http://www.xfa.org/schema/xci/3.0/">
+<present><pdf><version>1.7</version><renderPolicy>client</renderPolicy><scriptModel>XFA</scriptModel><interactive>1</interactive></pdf><xdp><packets>*</packets></xdp><destination>pdf</destination></present>
+<acrobat><acrobat7><dynamicRender>required</dynamicRender></acrobat7><validate>preSubmit</validate></acrobat>
+</config>
+<datasets xmlns="http://www.xfa.org/schema/xfa-data/1.0/">
+<data><container><item><f>1</f></item><item><f>2</f></item><item><f>3</f></item></container></data>
+</datasets>
+</xdp:xdp>
+
+endstream
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000146 00000 n 
+0000000203 00000 n 
+0000000307 00000 n 
+0000000356 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+1666
+%%EOF

@@ -36,6 +36,9 @@ jobs:
     timeout-minutes: 200
 
     steps:
+      - name: Check out this repository
+        uses: actions/checkout@v4
+
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
@@ -142,6 +145,9 @@ jobs:
 
       - name: Run the input under ASAN
         env:
+          INPUT_PATH: ${{ inputs.input_path }}
+          INPUT_PATHS: ${{ inputs.input_paths }}
+          PER_FILE_TIMEOUT: ${{ inputs.per_file_timeout }}
           EXTRA_ARGS: ${{ inputs.extra_args }}
         run: |
           set -uo pipefail
@@ -189,23 +195,30 @@ jobs:
             case "$p" in
               /*|*..*) echo "::error::refusing path outside the repo: $p"; missing=$((missing+1)); continue ;;
             esac
-            if [ ! -f "$p" ]; then
-              echo "::error::input not found in the checkout: $p"
+            # A repo-relative path may live in this repository (for example
+            # inputs/xfa/candidate.pdf) or in the pdfium checkout (for example
+            # testing/resources/black.pdf). Look in this repo first.
+            if [ -f "$GITHUB_WORKSPACE/$p" ]; then
+              src="$GITHUB_WORKSPACE/$p"
+            elif [ -f "$p" ]; then
+              src="$PWD/$p"
+            else
+              echo "::error::input not found in either checkout: $p"
               missing=$((missing+1))
               continue
             fi
             total=$((total+1))
-            sha=$(sha256sum "$p" | cut -d' ' -f1)
-            size=$(stat -c %s "$p")
+            sha=$(sha256sum "$src" | cut -d' ' -f1)
+            size=$(stat -c %s "$src")
             name=$(printf '%s' "$p" | tr '/' '_')
             log="$OUT/reports/$name.log"
-            cp "$p" "$OUT/inputs/$(basename "$p")"
+            cp "$src" "$OUT/inputs/$(basename "$p")"
             work="$OUT/work/$(basename "$p")"
             mkdir -p "$work"
             # Run from a per-input directory so any files pdfium_test produces
             # (for example --png renders) are attributable to this input and can
             # be hashed. EXTRA is intentionally word-split.
-            ( cd "$work" && timeout -k 10 "$PT" "$BIN" $EXTRA "$REPO/$p" ) > "$log" 2>&1
+            ( cd "$work" && timeout -k 10 "$PT" "$BIN" $EXTRA "$src" ) > "$log" 2>&1
             rc=$?
             pages=$(grep -oE 'Processed [0-9]+ pages?' "$log" | head -1 || true)
             # Outcome is classified, never collapsed into "failed". A timeout and an

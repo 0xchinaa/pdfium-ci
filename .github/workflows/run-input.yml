@@ -152,7 +152,9 @@ jobs:
         run: |
           set -uo pipefail
           cd "$HOME/src/pdfium"
-          BIN="out/asan/pdfium_test"
+          # Absolute path: each input runs from its own working directory, so a
+          # relative binary path would not resolve there.
+          BIN="$PWD/out/asan/pdfium_test"
           OUT="$HOME/runinput"
           rm -rf "$OUT"; mkdir -p "$OUT/reports" "$OUT/inputs"
           PT="${PER_FILE_TIMEOUT:-120}"

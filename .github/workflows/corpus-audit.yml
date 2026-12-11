@@ -183,7 +183,10 @@ jobs:
               cls="PARTIAL_PARSE"
             elif [ -n "$pages" ] && [ "$pages" -eq 0 ]; then
               cls="PARSED_ZERO_PAGES"
-            elif [ "$magic" != "%PDF" ] && [ -n "$errline" ]; then
+            elif [ "$magic" != "%PDF" ]; then
+              # No %PDF magic and it never printed a Processed line: not a PDF at
+              # all, which is the case for most of the .in test inputs. This is a
+              # different fact from a real PDF that failed to open.
               cls="UNSUPPORTED_FORMAT"
             elif printf '%s' "$errline" | grep -qiE 'May not be a PDF|not a PDF|Invalid PDF|PDF header'; then
               cls="INVALID_PDF"

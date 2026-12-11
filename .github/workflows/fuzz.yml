@@ -50,7 +50,7 @@ jobs:
 
       - name: Restore compiled output
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: /home/runner/src/pdfium/out/fuzz
           key: ${{ steps.key.outputs.key }}
@@ -75,9 +75,28 @@ jobs:
           git rev-parse HEAD | tee "$HOME/pdfium_head.txt"
           df -h
 
+      - name: Detect a restored fuzzer build
+        id: detect
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          have=false
+          if [ -x out/fuzz/pdfium_fuzzer_standalone ]; then
+            if out/fuzz/pdfium_fuzzer_standalone -help=1 > "$HOME/restored-fuzzer-help.txt" 2>&1; then
+              have=true
+            else
+              echo "restored binary exists but does not run:"
+              head -n 5 "$HOME/restored-fuzzer-help.txt"
+            fi
+          else
+            echo "no restored fuzzer at out/fuzz/pdfium_fuzzer_standalone"
+          fi
+          echo "have_build=$have" >> "$GITHUB_OUTPUT"
+          echo "have_build=$have"
+
       - name: Locate or vendor the libFuzzer runtime (cache miss only)
         id: lfruntime
-        if: steps.cache.outputs.cache-matched-key == ''
+        if: steps.detect.outputs.have_build != 'true'
         run: |
           set -euo pipefail
           cd "$HOME/src/pdfium"
@@ -101,7 +120,7 @@ jobs:
           ls third_party/libFuzzer
 
       - name: Add the standalone fuzzer executable target (cache miss only)
-        if: steps.cache.outputs.cache-matched-key == ''
+        if: steps.detect.outputs.have_build != 'true'
         env:
           LFMODE: ${{ steps.lfruntime.outputs.mode }}
           LFARCHIVE: ${{ steps.lfruntime.outputs.archive }}
@@ -170,7 +189,7 @@ jobs:
           tail -n 30 testing/fuzzers/BUILD.gn
 
       - name: gn gen (cache miss only)
-        if: steps.cache.outputs.cache-matched-key == ''
+        if: steps.detect.outputs.have_build != 'true'
         run: |
           set -euo pipefail
           export PATH="$HOME/depot_tools:$PATH"
@@ -183,7 +202,7 @@ jobs:
           gn ls out/fuzz 'pdfium_fuzzer' || echo "no target named pdfium_fuzzer"
 
       - name: Build pdfium_fuzzer_standalone (cache miss only)
-        if: steps.cache.outputs.cache-matched-key == ''
+        if: steps.detect.outputs.have_build != 'true'
         run: |
           set -euo pipefail
           export PATH="$HOME/depot_tools:$PATH"
@@ -192,7 +211,7 @@ jobs:
           df -h
 
       - name: Prune build intermediates so the cache stays small (cache miss only)
-        if: steps.cache.outputs.cache-matched-key == ''
+        if: steps.detect.outputs.have_build != 'true'
         run: |
           set -euo pipefail
           cd "$HOME/src/pdfium"
@@ -201,13 +220,20 @@ jobs:
           rm -rf out/fuzz/obj
           echo "after:"; du -sh out/fuzz
 
+      - name: Save compiled output (only when we built it)
+        if: steps.detect.outputs.have_build != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/src/pdfium/out/fuzz
+          key: ${{ steps.key.outputs.key }}
+
       - name: Build state
         run: |
           set -euo pipefail
           cd "$HOME/src/pdfium"
           BIN=out/fuzz/pdfium_fuzzer_standalone
-          echo "cache-hit: ${{ steps.cache.outputs.cache-hit }}"
-          echo "cache-matched-key: ${{ steps.cache.outputs.cache-matched-key }}"
+          echo "cache-hit (exact key): ${{ steps.cache.outputs.cache-hit }}"
+          echo "have_build (restored binary usable): ${{ steps.detect.outputs.have_build }}"
           echo "cache-key: ${{ steps.key.outputs.key }}"
           echo "libfuzzer-runtime: ${{ steps.lfruntime.outputs.mode }}"
           ls -la "$BIN"

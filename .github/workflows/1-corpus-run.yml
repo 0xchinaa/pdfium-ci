@@ -1,0 +1,206 @@
+name: corpus-run
+
+on:
+  workflow_dispatch:
+
+env:
+  PDFIUM_REV: 0e1e2a6f7b72d979f6771d922c61c3c52323632a
+  GN_ARGS: is_debug=false is_asan=true dcheck_always_on=true pdf_enable_v8=true pdf_enable_xfa=true pdf_use_skia=true pdf_use_partition_alloc=true
+  PER_FILE_TIMEOUT: 120
+  CACHE_VERSION: v1
+
+jobs:
+  corpus:
+    name: asan-corpus
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+          nproc
+
+      - name: Compute cache key
+        id: key
+        run: |
+          set -euo pipefail
+          args_hash=$(printf '%s' "$GN_ARGS" | sha256sum | cut -c1-16)
+          echo "args_hash=$args_hash" >> "$GITHUB_OUTPUT"
+          echo "key=pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}-${args_hash}-${ImageVersion:-$(uname -r)}" >> "$GITHUB_OUTPUT"
+          echo "cache key will be: pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}-${args_hash}-${ImageVersion:-$(uname -r)}"
+          echo "prefix_rev=pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}" >> "$GITHUB_OUTPUT"
+          echo "prefix_img=pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-" >> "$GITHUB_OUTPUT"
+
+      - name: Restore compiled output
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/src/pdfium/out/asan
+          key: ${{ steps.key.outputs.key }}
+          # The runner image version changes between runners in the same pool, so it
+          # belongs in the exact key but not in the fallback prefix. CACHE_VERSION must
+          # be bumped whenever GN_ARGS change, since the second prefix ignores the args hash.
+          restore-keys: |
+            ${{ steps.key.outputs.prefix_rev }}
+            ${{ steps.key.outputs.prefix_img }}
+
+      - name: Checkout pdfium at pinned revision
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          export PATH="$HOME/depot_tools:$PATH"
+          mkdir -p "$HOME/src" && cd "$HOME/src"
+          fetch pdfium
+          cd pdfium
+          git checkout "$PDFIUM_REV"
+          gclient sync -D --no-history
+          git rev-parse HEAD | tee "$HOME/pdfium_head.txt"
+          df -h
+
+      - name: gn gen (cache miss only)
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          gn gen out/asan --args="$GN_ARGS"
+          cp out/asan/args.gn "$HOME/args_asan.gn"
+
+      - name: Build pdfium_test (cache miss only)
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          autoninja -C out/asan pdfium_test 2>&1 | tee "$HOME/build_asan.log"
+          df -h
+
+      - name: Prune build intermediates so the cache stays small (cache miss only)
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          echo "before:"; du -sh out/asan
+          find out/asan -type f \( -name '*.o' -o -name '*.a' -o -name '*.d' \) -delete
+          rm -rf out/asan/obj
+          echo "after:"; du -sh out/asan
+          ls -la out/asan | head -40
+
+      - name: Build state
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          echo "cache-hit: ${{ steps.cache.outputs.cache-hit }}"
+          echo "cache-matched-key: ${{ steps.cache.outputs.cache-matched-key }}"
+          echo "cache-key: ${{ steps.key.outputs.key }}"
+          du -sh out/asan
+          ls -la out/asan/pdfium_test
+          sha256sum out/asan/pdfium_test
+
+      - name: Run corpus under ASAN
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          BIN="out/asan/pdfium_test"
+          RES="$HOME/corpus"
+          rm -rf "$RES"
+          mkdir -p "$RES/logs"
+          "$BIN" --show-config > "$RES/binary-config.txt" 2>&1 || true
+          sha256sum "$BIN" > "$RES/binary-sha256.txt"
+          export ASAN_OPTIONS="symbolize=1:detect_leaks=0:abort_on_error=0:exitcode=77"
+          export UBSAN_OPTIONS="symbolize=1:print_stacktrace=1:halt_on_error=0"
+          total=0
+          san=0
+          parsed=0
+          nonzero=0
+          mkdir -p "$RES/samples"
+          while IFS= read -r f; do
+            total=$((total+1))
+            safe=$(printf '%s' "$f" | tr '/ ' '__')
+            log="$RES/logs/$safe.log"
+            timeout -k 10 "$PER_FILE_TIMEOUT" "$BIN" "$f" > "$log" 2>&1
+            rc=$?
+            grep -q 'Processed' "$log" && parsed=$((parsed+1))
+            if grep -qE 'AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|runtime error:' "$log"; then
+              printf '%s\t%s\tSANITIZER\n' "$f" "$rc" >> "$RES/results.tsv"
+              san=$((san+1))
+              continue
+            fi
+            printf '%s\t%s\tclean\n' "$f" "$rc" >> "$RES/results.tsv"
+            if [ "$rc" -ne 0 ]; then
+              nonzero=$((nonzero+1))
+              if [ "$nonzero" -le 3 ]; then
+                { echo "===== sample non-zero exit: $f (exit $rc) ====="; head -n 8 "$log"; } >> "$RES/sample-nonzero.txt"
+              fi
+            fi
+            rm -f "$log"
+          done < <(find testing/resources -type f \( -name '*.pdf' -o -name '*.in' \) -size -10M | sort)
+          {
+            echo "pdfium revision: $PDFIUM_REV"
+            echo "gn args: $GN_ARGS"
+            echo "cache-hit: ${{ steps.cache.outputs.cache-hit }}"
+          echo "cache-matched-key: ${{ steps.cache.outputs.cache-matched-key }}"
+            echo "corpus files run: $total"
+            echo "files whose output shows 'Processed' (the parser ran): $parsed"
+            echo "files with a non-zero exit: $nonzero"
+            echo "files with a sanitizer report: $san"
+            echo "--- exit code histogram (exit_code count) ---"
+            awk -F'\t' '{print $2}' "$RES/results.tsv" | sort -n | uniq -c | awk '{print $2" "$1}'
+          } | tee "$RES/summary.txt"
+          if [ "$total" -eq 0 ]; then
+            echo "::error::corpus walk found no files - the sweep did not run"
+            exit 1
+          fi
+
+      - name: Collect sanitizer reports
+        if: always()
+        run: |
+          set -uo pipefail
+          RES="$HOME/corpus"
+          : > "$RES/sanitizer-reports.txt"
+          if [ -f "$RES/results.tsv" ]; then
+            awk -F'\t' '$3=="SANITIZER"{print $1}' "$RES/results.tsv" | while IFS= read -r f; do
+              safe=$(printf '%s' "$f" | tr '/ ' '__')
+              {
+                echo
+                echo "===== $f ====="
+                cat "$RES/logs/$safe.log"
+              } >> "$RES/sanitizer-reports.txt"
+            done
+            echo "--- files with a sanitizer report ---"
+            awk -F'\t' '$3=="SANITIZER"{print $1"\texit "$2}' "$RES/results.tsv"
+            echo "--- full reports ---"
+            cat "$RES/sanitizer-reports.txt"
+          fi
+
+      - name: Fail only if a sanitizer report is present
+        run: |
+          set -euo pipefail
+          RES="$HOME/corpus"
+          n=$(awk -F'\t' '$3=="SANITIZER"' "$RES/results.tsv" 2>/dev/null | wc -l)
+          echo "sanitizer report count: $n"
+          if [ "$n" -gt 0 ]; then
+            echo "::error::$n corpus file(s) produced a sanitizer report"
+            exit 1
+          fi
+          echo "no sanitizer reports"
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-run-reports
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            /home/runner/corpus/results.tsv
+            /home/runner/corpus/sanitizer-reports.txt
+            /home/runner/corpus/summary.txt
+            /home/runner/corpus/binary-config.txt
+            /home/runner/corpus/binary-sha256.txt
+            /home/runner/corpus/sample-nonzero.txt

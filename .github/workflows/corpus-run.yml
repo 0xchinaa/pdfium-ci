@@ -37,7 +37,7 @@ jobs:
 
       - name: Restore compiled output
         id: cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: /home/runner/src/pdfium/out/asan
           key: ${{ steps.key.outputs.key }}
@@ -62,8 +62,27 @@ jobs:
           git rev-parse HEAD | tee "$HOME/pdfium_head.txt"
           df -h
 
+      - name: Detect a restored build
+        id: detect
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          have=false
+          if [ -x out/asan/pdfium_test ]; then
+            if out/asan/pdfium_test --show-config > "$HOME/restored-config.txt" 2>&1; then
+              have=true
+            else
+              echo "restored binary exists but does not run:"
+              head -n 5 "$HOME/restored-config.txt"
+            fi
+          else
+            echo "no restored pdfium_test at out/asan/pdfium_test"
+          fi
+          echo "have_build=$have" >> "$GITHUB_OUTPUT"
+          echo "have_build=$have"
+
       - name: gn gen (cache miss only)
-        if: steps.cache.outputs.cache-matched-key == ''
+        if: steps.detect.outputs.have_build != 'true'
         run: |
           set -euo pipefail
           export PATH="$HOME/depot_tools:$PATH"
@@ -72,7 +91,7 @@ jobs:
           cp out/asan/args.gn "$HOME/args_asan.gn"
 
       - name: Build pdfium_test (cache miss only)
-        if: steps.cache.outputs.cache-matched-key == ''
+        if: steps.detect.outputs.have_build != 'true'
         run: |
           set -euo pipefail
           export PATH="$HOME/depot_tools:$PATH"
@@ -81,7 +100,7 @@ jobs:
           df -h
 
       - name: Prune build intermediates so the cache stays small (cache miss only)
-        if: steps.cache.outputs.cache-matched-key == ''
+        if: steps.detect.outputs.have_build != 'true'
         run: |
           set -euo pipefail
           cd "$HOME/src/pdfium"
@@ -91,12 +110,19 @@ jobs:
           echo "after:"; du -sh out/asan
           ls -la out/asan | head -40
 
+      - name: Save compiled output (only when we built it)
+        if: steps.detect.outputs.have_build != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/src/pdfium/out/asan
+          key: ${{ steps.key.outputs.key }}
+
       - name: Build state
         run: |
           set -euo pipefail
           cd "$HOME/src/pdfium"
-          echo "cache-hit: ${{ steps.cache.outputs.cache-hit }}"
-          echo "cache-matched-key: ${{ steps.cache.outputs.cache-matched-key }}"
+          echo "cache-hit (exact key): ${{ steps.cache.outputs.cache-hit }}"
+          echo "have_build (restored binary usable): ${{ steps.detect.outputs.have_build }}"
           echo "cache-key: ${{ steps.key.outputs.key }}"
           du -sh out/asan
           ls -la out/asan/pdfium_test
@@ -146,8 +172,8 @@ jobs:
           {
             echo "pdfium revision: $PDFIUM_REV"
             echo "gn args: $GN_ARGS"
-            echo "cache-hit: ${{ steps.cache.outputs.cache-hit }}"
-          echo "cache-matched-key: ${{ steps.cache.outputs.cache-matched-key }}"
+            echo "cache-hit (exact key): ${{ steps.cache.outputs.cache-hit }}"
+          echo "have_build (restored binary usable): ${{ steps.detect.outputs.have_build }}"
             echo "corpus files run: $total"
             echo "files parsed (output shows 'Processed'): $parsed"
             echo "files that never parsed (no 'Processed', failed open): $failed_open"

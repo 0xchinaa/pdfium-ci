@@ -1,0 +1,336 @@
+name: fuzz
+
+on:
+  workflow_dispatch:
+    inputs:
+      budget_seconds:
+        description: 'libFuzzer -max_total_time budget in seconds'
+        required: true
+        default: '1800'
+      seed_files:
+        description: 'number of seed files copied from testing/resources (and from testing/corpus when present)'
+        required: true
+        default: '200'
+      fuzzer_seed:
+        description: 'libFuzzer -seed value'
+        required: false
+        default: '1337'
+
+env:
+  PDFIUM_REV: 0e1e2a6f7b72d979f6771d922c61c3c52323632a
+  GN_ARGS: is_debug=false is_asan=true dcheck_always_on=true use_libfuzzer=true pdf_enable_v8=true pdf_enable_xfa=true pdf_use_skia=true pdf_use_partition_alloc=true
+  LLVM_FUZZER_SHA: e063be79adf127cce301fe5948273102a33012b6
+  CACHE_VERSION: v2
+
+jobs:
+  fuzz:
+    name: pdfium-fuzzer
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+          nproc
+
+      - name: Compute cache key
+        id: key
+        run: |
+          set -euo pipefail
+          args_hash=$(printf '%s' "$GN_ARGS" | sha256sum | cut -c1-16)
+          echo "args_hash=$args_hash" >> "$GITHUB_OUTPUT"
+          echo "key=pdfium-fuzz-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}-${args_hash}-${ImageVersion:-$(uname -r)}" >> "$GITHUB_OUTPUT"
+          echo "cache key will be: pdfium-fuzz-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}-${args_hash}-${ImageVersion:-$(uname -r)}"
+          echo "prefix_rev=pdfium-fuzz-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}" >> "$GITHUB_OUTPUT"
+          echo "prefix_img=pdfium-fuzz-out-${CACHE_VERSION}-${ImageOS:-linux}-" >> "$GITHUB_OUTPUT"
+
+      - name: Restore compiled output
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/src/pdfium/out/fuzz
+          key: ${{ steps.key.outputs.key }}
+          # The runner image version changes between runners in the same pool, so it
+          # belongs in the exact key but not in the fallback prefix. CACHE_VERSION must
+          # be bumped whenever GN_ARGS change, since the second prefix ignores the args hash.
+          restore-keys: |
+            ${{ steps.key.outputs.prefix_rev }}
+            ${{ steps.key.outputs.prefix_img }}
+
+      - name: Checkout pdfium at pinned revision
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          export PATH="$HOME/depot_tools:$PATH"
+          mkdir -p "$HOME/src" && cd "$HOME/src"
+          fetch pdfium
+          cd pdfium
+          git checkout "$PDFIUM_REV"
+          gclient sync -D --no-history
+          git rev-parse HEAD | tee "$HOME/pdfium_head.txt"
+          df -h
+
+      - name: Locate or vendor the libFuzzer runtime (cache miss only)
+        id: lfruntime
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          echo "--- fuzzer runtimes shipped in the toolchain ---"
+          find third_party/llvm-build -name '*fuzzer*' -type f 2>/dev/null | head -20 || true
+          ARCHIVE=$(find third_party/llvm-build -name 'libclang_rt.fuzzer*.a' -type f 2>/dev/null | head -1 || true)
+          if [ -n "$ARCHIVE" ]; then
+            echo "mode=toolchain" >> "$GITHUB_OUTPUT"
+            echo "archive=$PWD/$ARCHIVE" >> "$GITHUB_OUTPUT"
+            echo "using the fuzzer runtime from the toolchain: $ARCHIVE"
+            exit 0
+          fi
+          echo "mode=vendored" >> "$GITHUB_OUTPUT"
+          echo "no libclang_rt.fuzzer*.a in the toolchain, so vendoring libFuzzer from llvm-project $LLVM_FUZZER_SHA"
+          mkdir -p third_party/libFuzzer
+          curl -sS "https://api.github.com/repos/llvm/llvm-project/contents/compiler-rt/lib/fuzzer?ref=$LLVM_FUZZER_SHA" -o /tmp/fuzzer-files.json
+          jq -r '.[] | select(.name | test("\\.(cpp|h)$")) | .download_url' /tmp/fuzzer-files.json | while IFS= read -r u; do
+            curl -sSL "$u" -o "third_party/libFuzzer/$(basename "$u")"
+          done
+          echo "vendored files: $(ls third_party/libFuzzer | wc -l)"
+          ls third_party/libFuzzer
+
+      - name: Add the standalone fuzzer executable target (cache miss only)
+        if: steps.cache.outputs.cache-matched-key == ''
+        env:
+          LFMODE: ${{ steps.lfruntime.outputs.mode }}
+          LFARCHIVE: ${{ steps.lfruntime.outputs.archive }}
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          if [ "$LFMODE" = "toolchain" ]; then
+            cat >> testing/fuzzers/BUILD.gn <<GN
+
+          # Added by CI. In a standalone (non-Chromium) checkout the pdfium_fuzzer
+          # template above only declares source_sets: upstream's own comment says the
+          # fuzzer executables are linked in Chromium. This target supplies that
+          # missing link step for PDFium's own pdfium_fuzzer.cc. No fuzz code is added.
+          executable("pdfium_fuzzer_standalone") {
+            testonly = true
+            sources = [ "pdfium_fuzzer.cc" ]
+            deps = [
+              "../../:pdfium",
+              ":fuzzer_helper",
+              ":fuzzer_init_public",
+              ":fuzzer_xfa_process_state",
+            ]
+            configs += [ ":fuzzer_config" ]
+            libs = [ "$LFARCHIVE" ]
+          }
+          GN
+          else
+            {
+              echo 'source_set("libfuzzer") {'
+              echo '  testonly = true'
+              echo '  sources = ['
+              for f in third_party/libFuzzer/*.cpp; do
+                case "$(basename "$f")" in
+                  *Windows*|*Darwin*|*Fuchsia*|*Msvc*) continue ;;
+                esac
+                echo "    \"$(basename "$f")\","
+              done
+              echo '  ]'
+              echo '  include_dirs = [ "." ]'
+              echo '  cflags = [ "-Wno-everything" ]'
+              echo '}'
+            } > third_party/libFuzzer/BUILD.gn
+            cat third_party/libFuzzer/BUILD.gn
+            cat >> testing/fuzzers/BUILD.gn <<'GN'
+
+          # Added by CI. In a standalone (non-Chromium) checkout the pdfium_fuzzer
+          # template above only declares source_sets: upstream's own comment says the
+          # fuzzer executables are linked in Chromium. This target supplies that
+          # missing link step for PDFium's own pdfium_fuzzer.cc, with libFuzzer from
+          # //third_party/libFuzzer. No fuzz code is added.
+          executable("pdfium_fuzzer_standalone") {
+            testonly = true
+            sources = [ "pdfium_fuzzer.cc" ]
+            deps = [
+              "../../:pdfium",
+              ":fuzzer_helper",
+              ":fuzzer_init_public",
+              ":fuzzer_xfa_process_state",
+              "//third_party/libFuzzer",
+            ]
+            configs += [ ":fuzzer_config" ]
+          }
+          GN
+          fi
+          echo "--- tail of testing/fuzzers/BUILD.gn ---"
+          tail -n 30 testing/fuzzers/BUILD.gn
+
+      - name: gn gen (cache miss only)
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          gn gen out/fuzz --args="$GN_ARGS"
+          cp out/fuzz/args.gn "$HOME/args_fuzz.gn"
+          echo "--- fuzzer targets that exist after gn gen ---"
+          gn ls out/fuzz '*fuzzer*' | grep -E ':(pdfium_fuzzer|pdf_xfa|pdf_formcalc|pdf_cjs)' || true
+          echo "--- is there a target named exactly pdfium_fuzzer? ---"
+          gn ls out/fuzz 'pdfium_fuzzer' || echo "no target named pdfium_fuzzer"
+
+      - name: Build pdfium_fuzzer_standalone (cache miss only)
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          autoninja -C out/fuzz pdfium_fuzzer_standalone 2>&1 | tee "$HOME/build_fuzz.log"
+          df -h
+
+      - name: Prune build intermediates so the cache stays small (cache miss only)
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          echo "before:"; du -sh out/fuzz
+          find out/fuzz -type f \( -name '*.o' -o -name '*.a' -o -name '*.d' \) -delete
+          rm -rf out/fuzz/obj
+          echo "after:"; du -sh out/fuzz
+
+      - name: Build state
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          BIN=out/fuzz/pdfium_fuzzer_standalone
+          echo "cache-hit: ${{ steps.cache.outputs.cache-hit }}"
+          echo "cache-matched-key: ${{ steps.cache.outputs.cache-matched-key }}"
+          echo "cache-key: ${{ steps.key.outputs.key }}"
+          echo "libfuzzer-runtime: ${{ steps.lfruntime.outputs.mode }}"
+          ls -la "$BIN"
+          sha256sum "$BIN" | tee "$HOME/fuzz_binary_sha256.txt"
+          echo "--- libFuzzer banner ---"
+          "$BIN" -help=1 2>&1 | head -n 12 || true
+
+      - name: Build seed corpus
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          OUT="$HOME/fuzz"
+          rm -rf "$OUT"
+          mkdir -p "$OUT/corpus" "$OUT/crashes" "$OUT/reports"
+          N="${{ inputs.seed_files }}"
+          if [ -z "$N" ]; then N=200; fi
+          from_resources=0
+          from_corpus=0
+          while IFS= read -r f; do
+            cp "$f" "$OUT/corpus/res-$(basename "$f")"
+            from_resources=$((from_resources+1))
+          done < <(find testing/resources -type f -name '*.pdf' -size -4M | sort | head -n "$N")
+          if [ -d testing/corpus ]; then
+            while IFS= read -r f; do
+              cp "$f" "$OUT/corpus/tst-$(basename "$f")"
+              from_corpus=$((from_corpus+1))
+            done < <(find testing/corpus -type f -name '*.pdf' -size -4M | sort | head -n "$N")
+          fi
+          {
+            echo "seed files from testing/resources: $from_resources"
+            echo "seed files from testing/corpus: $from_corpus"
+            echo "seed corpus files total: $(find "$OUT/corpus" -type f | wc -l)"
+            echo "seed corpus size: $(du -sh "$OUT/corpus" | cut -f1)"
+            echo "budget seconds: ${{ inputs.budget_seconds }}"
+            echo "fuzzer seed: ${{ inputs.fuzzer_seed }}"
+          } | tee "$OUT/seed-summary.txt"
+
+      - name: Run libFuzzer
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          OUT="$HOME/fuzz"
+          BIN=out/fuzz/pdfium_fuzzer_standalone
+          BUDGET="${{ inputs.budget_seconds }}"
+          if [ -z "$BUDGET" ]; then BUDGET=1800; fi
+          FSEED="${{ inputs.fuzzer_seed }}"
+          if [ -z "$FSEED" ]; then FSEED=1337; fi
+          SYM="$PWD/third_party/llvm-build/Release+Asserts/bin/llvm-symbolizer"
+          export ASAN_OPTIONS="symbolize=1:detect_leaks=0:abort_on_error=1:allocator_may_return_null=1"
+          export UBSAN_OPTIONS="symbolize=1:print_stacktrace=1:halt_on_error=0"
+          if [ -x "$SYM" ]; then
+            export ASAN_SYMBOLIZER_PATH="$SYM"
+            echo "symbolizer: $SYM"
+          else
+            echo "symbolizer: llvm-symbolizer not found at $SYM, using the default"
+          fi
+          echo "command: $BIN -max_total_time=$BUDGET -seed=$FSEED -artifact_prefix=$OUT/crashes/ -ignore_crashes=1 -ignore_ooms=1 -timeout=25 -rss_limit_mb=2048 $OUT/corpus"
+          "$BIN" -max_total_time="$BUDGET" -seed="$FSEED" \
+            -artifact_prefix="$OUT/crashes/" -ignore_crashes=1 -ignore_ooms=1 \
+            -timeout=25 -rss_limit_mb=2048 -print_final_stats=1 \
+            "$OUT/corpus" > "$OUT/fuzz.log" 2>&1
+          rc=$?
+          echo "fuzzer exit code: $rc"
+          echo "--- last 25 lines of the fuzzer log ---"
+          tail -n 25 "$OUT/fuzz.log"
+          echo "crash artifacts written: $(find "$OUT/crashes" -type f | wc -l)"
+
+      - name: Upload crash inputs immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes-raw
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            /home/runner/fuzz/crashes/
+            /home/runner/fuzz/seed-summary.txt
+            /home/runner/fuzz/fuzz.log
+            /home/runner/build_fuzz.log
+
+      - name: Symbolize every crash
+        if: always()
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          OUT="$HOME/fuzz"
+          BIN=out/fuzz/pdfium_fuzzer_standalone
+          SYM="$PWD/third_party/llvm-build/Release+Asserts/bin/llvm-symbolizer"
+          export ASAN_OPTIONS="symbolize=1:detect_leaks=0:abort_on_error=1:allocator_may_return_null=1"
+          export UBSAN_OPTIONS="symbolize=1:print_stacktrace=1:halt_on_error=0"
+          if [ -x "$SYM" ]; then export ASAN_SYMBOLIZER_PATH="$SYM"; fi
+          mkdir -p "$OUT/reports"
+          : > "$OUT/crash-index.txt"
+          for c in "$OUT"/crashes/*; do
+            if [ ! -f "$c" ]; then continue; fi
+            name=$(basename "$c")
+            timeout 120 "$BIN" "$c" > "$OUT/reports/$name.txt" 2>&1
+            rc=$?
+            sz=$(stat -c%s "$c")
+            printf '%s\texit=%s\tsize=%s\n' "$name" "$rc" "$sz" >> "$OUT/crash-index.txt"
+          done
+          if [ -s "$OUT/crash-index.txt" ]; then
+            echo "--- crash index ---"
+            cat "$OUT/crash-index.txt"
+            echo "--- full report for the first crash ---"
+            first=$(ls "$OUT"/reports/*.txt 2>/dev/null | head -1)
+            cat "$first"
+          else
+            echo "no crashes: the fuzzer produced no sanitizer finding in this budget"
+          fi
+
+      - name: Upload crash reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crash-reports
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            /home/runner/fuzz/crashes/
+            /home/runner/fuzz/reports/
+            /home/runner/fuzz/crash-index.txt
+            /home/runner/fuzz/seed-summary.txt
+            /home/runner/fuzz/fuzz.log
+            /home/runner/fuzz_binary_sha256.txt
+            /home/runner/build_fuzz.log

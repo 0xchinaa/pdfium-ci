@@ -1,0 +1,139 @@
+name: canary
+
+# Proves the ASAN lane can SEE a bug. Builds canary/oob.c with the same clang
+# and -fsanitize=address used for the pdfium builds, runs it, and fails unless
+# it produces an AddressSanitizer report with a symbolized stack naming
+# canary/oob.c. A clean canary means every clean pdfium result is worthless.
+
+on:
+  workflow_dispatch:
+
+env:
+  PDFIUM_REV: 0e1e2a6f7b72d979f6771d922c61c3c52323632a
+
+jobs:
+  canary:
+    name: asan-canary
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+          nproc
+
+      - name: Checkout pdfium at pinned revision
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          export PATH="$HOME/depot_tools:$PATH"
+          mkdir -p "$HOME/src" && cd "$HOME/src"
+          fetch pdfium
+          cd pdfium
+          git checkout "$PDFIUM_REV"
+          gclient sync -D --no-history
+          git rev-parse HEAD | tee "$HOME/pdfium_head.txt"
+
+      - name: Pick the compiler
+        id: cc
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          BUNDLED="$PWD/third_party/llvm-build/Release+Asserts/bin/clang"
+          SYM="$PWD/third_party/llvm-build/Release+Asserts/bin/llvm-symbolizer"
+          if [ -x "$BUNDLED" ]; then
+            echo "cc=$BUNDLED" >> "$GITHUB_OUTPUT"
+            echo "source=pdfium-toolchain" >> "$GITHUB_OUTPUT"
+          else
+            SYS=$(command -v clang || true)
+            if [ -z "$SYS" ]; then
+              echo "::error::no clang available: neither the pdfium toolchain nor a system clang was found"
+              exit 1
+            fi
+            echo "cc=$SYS" >> "$GITHUB_OUTPUT"
+            echo "source=system-fallback" >> "$GITHUB_OUTPUT"
+            echo "::warning::the pdfium toolchain clang was not found, falling back to $SYS - this does not prove the pdfium toolchain can see a bug"
+          fi
+          if [ -x "$SYM" ]; then
+            echo "sym=$SYM" >> "$GITHUB_OUTPUT"
+          else
+            echo "sym=" >> "$GITHUB_OUTPUT"
+          fi
+          echo "--- compiler identity ---"
+          "$( [ -x "$BUNDLED" ] && echo "$BUNDLED" || command -v clang )" --version | head -3
+          echo "--- sanitizer runtime shipped with this clang ---"
+          find "$PWD/third_party/llvm-build" -name 'libclang_rt.asan*' -o -name 'libclang_rt.fuzzer*' 2>/dev/null | head -10 || true
+
+      - name: Build the canary with ASAN
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          mkdir -p "$HOME/canary"
+          CC="${{ steps.cc.outputs.cc }}"
+          echo "compiler: $CC"
+          echo "compiler source: ${{ steps.cc.outputs.source }}"
+          "$CC" -g -O1 -fno-omit-frame-pointer -fsanitize=address \
+            -o "$HOME/canary/oob" "$GITHUB_WORKSPACE/canary/oob.c" 2>&1 | tee "$HOME/canary/build.log"
+          ls -la "$HOME/canary/oob"
+          sha256sum "$HOME/canary/oob" | tee "$HOME/canary/canary-sha256.txt"
+          echo "--- does the binary carry ASAN? ---"
+          (nm -C "$HOME/canary/oob" 2>/dev/null | grep -c '__asan_init') || echo "0"
+          file "$HOME/canary/oob"
+
+      - name: Run the canary and require an ASAN report
+        run: |
+          set -uo pipefail
+          export ASAN_OPTIONS="symbolize=1:detect_leaks=0:abort_on_error=0:exitcode=77"
+          export UBSAN_OPTIONS="symbolize=1:print_stacktrace=1:halt_on_error=0"
+          if [ -n "${{ steps.cc.outputs.sym }}" ] && [ -x "${{ steps.cc.outputs.sym }}" ]; then
+            export ASAN_SYMBOLIZER_PATH="${{ steps.cc.outputs.sym }}"
+          fi
+          set +e
+          timeout -k 10 120 "$HOME/canary/oob" > "$HOME/canary/run.log" 2>&1
+          rc=$?
+          set -e
+          echo "canary exit status: $rc"
+          echo "--- full canary output ---"
+          cat "$HOME/canary/run.log"
+          echo "--- end of canary output ---"
+
+          report=no
+          if grep -q 'ERROR: AddressSanitizer' "$HOME/canary/run.log"; then report=yes; fi
+          symbolized=no
+          if grep -qE 'oob\.c:[0-9]+' "$HOME/canary/run.log"; then symbolized=yes; fi
+          echo "asan report present: $report"
+          echo "stack names canary/oob.c with a line number: $symbolized"
+          {
+            echo "pdfium revision: $(cat "$HOME/pdfium_head.txt")"
+            echo "compiler: ${{ steps.cc.outputs.cc }}"
+            echo "compiler source: ${{ steps.cc.outputs.source }}"
+            echo "canary binary sha256: $(cut -d' ' -f1 "$HOME/canary/canary-sha256.txt")"
+            echo "canary exit status: $rc"
+            echo "asan report present: $report"
+            echo "symbolized stack naming oob.c: $symbolized"
+          } | tee "$HOME/canary/summary.txt"
+
+          if [ "$report" != "yes" ]; then
+            echo "::error::the ASAN lane is BLIND: the deliberately buggy canary produced no AddressSanitizer report. Every clean pdfium result from this lane is worthless until this is fixed."
+            exit 1
+          fi
+          if [ "$symbolized" != "yes" ]; then
+            echo "::error::ASAN fired but the stack was not symbolized down to canary/oob.c, so the lane cannot tell us where a bug is"
+            exit 1
+          fi
+          echo "canary verdict: the ASAN lane sees an out-of-bounds read and symbolizes it"
+
+      - name: Upload canary evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: canary
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            /home/runner/canary/

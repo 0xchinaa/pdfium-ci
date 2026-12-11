@@ -1,0 +1,87 @@
+name: v8-d8-asan
+
+on:
+  workflow_dispatch:
+
+env:
+  V8_REV: bb54fc4e853a1ef1640b160e5e854d0a3b514e29
+
+jobs:
+  build:
+    name: d8-asan
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+          free -h
+          nproc
+
+      - name: Checkout V8 at pinned revision
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          export PATH="$HOME/depot_tools:$PATH"
+          mkdir -p "$HOME/v8" && cd "$HOME/v8"
+          fetch v8
+          cd v8
+          git checkout "$V8_REV"
+          gclient sync -D --no-history
+          git rev-parse HEAD | tee "$HOME/v8_head.txt"
+          df -h
+
+      - name: gn gen
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/v8/v8"
+          gn gen out/x64.asan --args="is_debug=false is_asan=true symbol_level=1 target_cpu=\"x64\" v8_enable_backtrace=true dcheck_always_on=true"
+          cp out/x64.asan/args.gn "$HOME/args_d8.gn"
+
+      - name: Build d8
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/v8/v8"
+          autoninja -C out/x64.asan d8 2>&1 | tee "$HOME/build_d8.log"
+          df -h
+
+      - name: Validate
+        run: |
+          set -euo pipefail
+          cd "$HOME/v8/v8"
+          BIN=out/x64.asan/d8
+          ls -la "$BIN"
+          file "$BIN"
+          sha256sum "$BIN" | tee "$HOME/BINARY_HASHES.txt"
+          {
+            echo "=== d8 version ==="
+            "$BIN" --version || true
+            echo "=== asan symbol count ==="
+            nm "$BIN" | grep -c "__asan_init" || true
+          } | tee "$HOME/VALIDATION_RESULTS.txt"
+          printf 'print(1+1);\nprint([1,2,3].map(x=>x*2).join(","));\n' > /tmp/trivial.js
+          export ASAN_OPTIONS=symbolize=1:detect_leaks=0
+          "$BIN" /tmp/trivial.js | tee -a "$HOME/VALIDATION_RESULTS.txt"
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d8-asan
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            /home/runner/v8/v8/out/x64.asan/d8
+            /home/runner/v8/v8/out/x64.asan/args.gn
+            /home/runner/v8_head.txt
+            /home/runner/args_d8.gn
+            /home/runner/build_d8.log
+            /home/runner/BINARY_HASHES.txt
+            /home/runner/VALIDATION_RESULTS.txt

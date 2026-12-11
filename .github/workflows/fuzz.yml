@@ -287,6 +287,7 @@ jobs:
             /home/runner/fuzz/seed-summary.txt
             /home/runner/fuzz/fuzz.log
             /home/runner/build_fuzz.log
+            /home/runner/args_fuzz.gn
 
       - name: Symbolize every crash
         if: always()
@@ -334,3 +335,4 @@ jobs:
             /home/runner/fuzz/fuzz.log
             /home/runner/fuzz_binary_sha256.txt
             /home/runner/build_fuzz.log
+            /home/runner/args_fuzz.gn

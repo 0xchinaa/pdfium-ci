@@ -1,0 +1,220 @@
+name: corpus-audit
+
+# Classifies every seed input instead of only counting sanitizer reports.
+# Reuses the asan pdfium_test build cached by corpus-run.yml (same cache key
+# inputs), so a cache hit means no rebuild.
+
+on:
+  workflow_dispatch:
+    inputs:
+      per_file_timeout:
+        description: 'per-file timeout in seconds'
+        required: true
+        default: '120'
+
+env:
+  PDFIUM_REV: 0e1e2a6f7b72d979f6771d922c61c3c52323632a
+  GN_ARGS: is_debug=false is_asan=true dcheck_always_on=true pdf_enable_v8=true pdf_enable_xfa=true pdf_use_skia=true pdf_use_partition_alloc=true
+  CACHE_VERSION: v1
+
+jobs:
+  audit:
+    name: corpus-audit
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+          nproc
+
+      - name: Compute cache key
+        id: key
+        run: |
+          set -euo pipefail
+          args_hash=$(printf '%s' "$GN_ARGS" | sha256sum | cut -c1-16)
+          echo "args_hash=$args_hash" >> "$GITHUB_OUTPUT"
+          echo "key=pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}-${args_hash}-${ImageVersion:-$(uname -r)}" >> "$GITHUB_OUTPUT"
+          echo "prefix_rev=pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}" >> "$GITHUB_OUTPUT"
+          echo "prefix_img=pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-" >> "$GITHUB_OUTPUT"
+          echo "cache key will be: pdfium-asan-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}-${args_hash}-${ImageVersion:-$(uname -r)}"
+
+      - name: Restore compiled output
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/src/pdfium/out/asan
+          key: ${{ steps.key.outputs.key }}
+          restore-keys: |
+            ${{ steps.key.outputs.prefix_rev }}
+            ${{ steps.key.outputs.prefix_img }}
+
+      - name: Checkout pdfium at pinned revision
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          export PATH="$HOME/depot_tools:$PATH"
+          mkdir -p "$HOME/src" && cd "$HOME/src"
+          fetch pdfium
+          cd pdfium
+          git checkout "$PDFIUM_REV"
+          gclient sync -D --no-history
+          git rev-parse HEAD | tee "$HOME/pdfium_head.txt"
+          df -h
+
+      - name: gn gen (cache miss only)
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          gn gen out/asan --args="$GN_ARGS"
+          cp out/asan/args.gn "$HOME/args_asan.gn"
+
+      - name: Build pdfium_test (cache miss only)
+        if: steps.cache.outputs.cache-matched-key == ''
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          autoninja -C out/asan pdfium_test 2>&1 | tee "$HOME/build_asan.log"
+
+      - name: Build state
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          echo "cache-hit: ${{ steps.cache.outputs.cache-hit }}"
+          echo "cache-matched-key: ${{ steps.cache.outputs.cache-matched-key }}"
+          echo "cache-key: ${{ steps.key.outputs.key }}"
+          echo "gn args: $GN_ARGS"
+          ls -la out/asan/pdfium_test
+          sha256sum out/asan/pdfium_test
+
+      - name: Classify every seed input
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          BIN="out/asan/pdfium_test"
+          OUT="$HOME/audit"
+          rm -rf "$OUT"; mkdir -p "$OUT/logs"
+          "$BIN" --show-config > "$OUT/binary-config.txt" 2>&1 || true
+          sha256sum "$BIN" > "$OUT/binary-sha256.txt"
+          export ASAN_OPTIONS="symbolize=1:detect_leaks=0:abort_on_error=0:exitcode=77"
+          export UBSAN_OPTIONS="symbolize=1:print_stacktrace=1:halt_on_error=0"
+          PT="${PER_FILE_TIMEOUT:-120}"
+          : > "$OUT/per-file.tsv"
+
+          non_pdf=$(find testing/resources -type f ! -name '*.pdf' | wc -l)
+          echo "non-.pdf files present in testing/resources (not run): $non_pdf"
+
+          total=0
+          while IFS= read -r f; do
+            total=$((total+1))
+            sha=$(sha256sum "$f" | cut -d' ' -f1)
+            size=$(stat -c %s "$f")
+            safe=$(printf '%s' "$f" | tr '/ ' '__')
+            log="$OUT/logs/$safe.log"
+            timeout -k 10 "$PT" "$BIN" "$f" > "$log" 2>&1
+            rc=$?
+
+            pages=""
+            m=$(grep -oE 'Processed [0-9]+ pages?' "$log" | grep -oE '[0-9]+' | head -1 || true)
+            if [ -n "$m" ]; then pages="$m"; fi
+
+            san=""
+            if grep -qE 'AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|runtime error:' "$log"; then san="SANITIZER"; fi
+
+            errline=$(grep -m1 -E 'Failure|Error|error|Unsupported|unsupported|not a PDF|May not|encrypted|Failed' "$log" | cut -c1-160 || true)
+
+            cls=""
+            if [ -n "$san" ]; then
+              cls="SANITIZER_REPORT"
+            elif [ -n "$pages" ] && [ "$pages" -gt 0 ] && [ "$rc" -eq 0 ]; then
+              cls="PARSED_OK"
+            elif [ -n "$pages" ] && [ "$pages" -gt 0 ]; then
+              cls="PARTIAL_PARSE"
+            elif [ -n "$pages" ] && [ "$pages" -eq 0 ]; then
+              cls="PARSED_ZERO_PAGES"
+            elif printf '%s' "$errline" | grep -qiE 'May not be a PDF|not a PDF|Invalid PDF|PDF header'; then
+              cls="INVALID_PDF"
+            elif printf '%s' "$errline" | grep -qiE 'encrypted|Unsupported|unsupported|not supported'; then
+              cls="UNSUPPORTED"
+            else
+              cls="FAILED_OPEN"
+            fi
+
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sha" "$size" "$rc" "$pages" "$cls" "$f" "$errline" >> "$OUT/per-file.tsv"
+            printf '%-20s rc=%-3s pages=%-4s %s\n' "$cls" "$rc" "${pages:-none}" "$f"
+            rm -f "$log"
+          done < <(find testing/resources -type f -name '*.pdf' -size -10M | sort)
+
+          echo
+          echo "=========== SUMMARY ==========="
+          echo "pdfium revision: $PDFIUM_REV"
+          echo "gn args: $GN_ARGS"
+          echo "cache-matched-key: ${{ steps.cache.outputs.cache-matched-key }}"
+          echo "pdfium_test sha256: $(cut -d' ' -f1 "$OUT/binary-sha256.txt")"
+          echo "total inputs run: $total"
+          echo
+          echo "--- class counts ---"
+          awk -F'\t' '{print $5}' "$OUT/per-file.tsv" | sort | uniq -c | awk '{print $2" "$1}'
+          echo
+          echo "--- exit code counts ---"
+          awk -F'\t' '{print $3}' "$OUT/per-file.tsv" | sort -n | uniq -c | awk '{print "exit "$2": "$1}'
+          echo
+          echo "--- duplicate analysis (by sha256) ---"
+          awk -F'\t' '{print $1}' "$OUT/per-file.tsv" | sort | uniq -c > "$OUT/sha-counts.txt"
+          uniq_total=$(awk '{print $2}' "$OUT/sha-counts.txt" | sort -u | wc -l)
+          dup_groups=$(awk '$1>1' "$OUT/sha-counts.txt" | wc -l)
+          dup_files=$(awk '$1>1{s+=$1-1} END{print s+0}' "$OUT/sha-counts.txt")
+          echo "unique inputs (distinct sha256): $uniq_total"
+          echo "sha256 groups with more than one file: $dup_groups"
+          echo "files that are duplicates of an earlier file: $dup_files"
+          echo
+          echo "--- duplicate groups (count sha256 first-path) ---"
+          while read -r n h; do
+            if [ "$n" -gt 1 ]; then
+              first=$(awk -F'\t' -v h="$h" '$1==h{print $6; exit}' "$OUT/per-file.tsv")
+              echo "dup x$n sha256=$h first=$first"
+              awk -F'\t' -v h="$h" '$1==h{print "    "$6}' "$OUT/per-file.tsv"
+            fi
+          done < "$OUT/sha-counts.txt"
+          echo
+          echo "--- the inputs that opened, as a separate verified subset ---"
+          awk -F'\t' '$5=="PARSED_OK" || $5=="PARTIAL_PARSE" {print $6}' "$OUT/per-file.tsv" | tee "$OUT/opened.txt" | wc -l
+          echo
+          echo "--- unique-input manifest (one row per distinct sha256, first path wins) ---"
+          awk -F'\t' '!seen[$1]++ {print $1"\t"$5"\t"$6}' "$OUT/per-file.tsv" > "$OUT/unique-corpus-manifest.tsv"
+          wc -l < "$OUT/unique-corpus-manifest.tsv"
+          cat "$OUT/unique-corpus-manifest.tsv"
+          echo
+          echo "--- first error line per failing input ---"
+          awk -F'\t' '$5!="PARSED_OK" {print $5"\t"$6"\t"$7}' "$OUT/per-file.tsv"
+          echo
+          echo "--- full per-file table (sha256 size exit pages class path first-error) ---"
+          cat "$OUT/per-file.tsv"
+
+          if [ "$total" -eq 0 ]; then
+            echo "::error::no seed files found - the audit did not run"
+            exit 1
+          fi
+
+      - name: Upload audit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpus-audit
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            /home/runner/audit/per-file.tsv
+            /home/runner/audit/unique-corpus-manifest.tsv
+            /home/runner/audit/sha-counts.txt
+            /home/runner/audit/opened.txt
+            /home/runner/audit/binary-config.txt
+            /home/runner/audit/binary-sha256.txt

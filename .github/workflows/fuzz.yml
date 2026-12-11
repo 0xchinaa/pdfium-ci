@@ -161,6 +161,7 @@ jobs:
               echo '  ]'
               echo '  include_dirs = [ "." ]'
               echo '  cflags = [ "-Wno-everything" ]'
+              echo '  cflags_cc = [ "-Wno-everything", "-Wno-shadow", "-Wno-error=shadow" ]'
               echo '}'
             } > third_party/libFuzzer/BUILD.gn
             cat third_party/libFuzzer/BUILD.gn

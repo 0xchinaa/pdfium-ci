@@ -145,8 +145,8 @@ jobs:
           PT="${PER_FILE_TIMEOUT:-120}"
           : > "$OUT/per-file.tsv"
 
-          non_pdf=$(find testing/resources -type f ! -name '*.pdf' | wc -l)
-          echo "non-.pdf files present in testing/resources (not run): $non_pdf"
+          all_files=$(find testing/resources -type f -size -10M | wc -l)
+          echo "all files under testing/resources (any extension, under 10 MB): $all_files"
 
           total=0
           while IFS= read -r f; do
@@ -167,6 +167,13 @@ jobs:
 
             errline=$(grep -m1 -E 'Failure|Error|error|Unsupported|unsupported|not a PDF|May not|encrypted|Failed' "$log" | cut -c1-160 || true)
 
+            # Extension and magic bytes. The .in files in testing/resources are
+            # PDFium's own test inputs; some are PDFs, some are not, and the ones
+            # that are not belong in the unsupported/invalid classes rather than
+            # being silently skipped.
+            ext="${f##*.}"
+            magic=$(head -c 4 "$f" 2>/dev/null || true)
+
             cls=""
             if [ -n "$san" ]; then
               cls="SANITIZER_REPORT"
@@ -176,6 +183,8 @@ jobs:
               cls="PARTIAL_PARSE"
             elif [ -n "$pages" ] && [ "$pages" -eq 0 ]; then
               cls="PARSED_ZERO_PAGES"
+            elif [ "$magic" != "%PDF" ] && [ -n "$errline" ]; then
+              cls="UNSUPPORTED_FORMAT"
             elif printf '%s' "$errline" | grep -qiE 'May not be a PDF|not a PDF|Invalid PDF|PDF header'; then
               cls="INVALID_PDF"
             elif printf '%s' "$errline" | grep -qiE 'encrypted|Unsupported|unsupported|not supported'; then
@@ -184,10 +193,10 @@ jobs:
               cls="FAILED_OPEN"
             fi
 
-            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sha" "$size" "$rc" "$pages" "$cls" "$f" "$errline" >> "$OUT/per-file.tsv"
-            printf '%-20s rc=%-3s pages=%-4s %s\n' "$cls" "$rc" "${pages:-none}" "$f"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$sha" "$size" "$rc" "$pages" "$cls" "$ext" "$f" "$errline" "$magic" >> "$OUT/per-file.tsv"
+            printf '%-18s ext=%-5s rc=%-3s pages=%-4s %s\n' "$cls" "$ext" "$rc" "${pages:-none}" "$f"
             rm -f "$log"
-          done < <(find testing/resources -type f -name '*.pdf' -size -10M | sort)
+          done < <(find testing/resources -type f \( -name '*.pdf' -o -name '*.in' \) -size -10M | sort)
 
           echo
           echo "=========== SUMMARY ==========="
@@ -214,22 +223,25 @@ jobs:
           echo "--- duplicate groups (count sha256 first-path) ---"
           while read -r n h; do
             if [ "$n" -gt 1 ]; then
-              first=$(awk -F'\t' -v h="$h" '$1==h{print $6; exit}' "$OUT/per-file.tsv")
+              first=$(awk -F'\t' -v h="$h" '$1==h{print $7; exit}' "$OUT/per-file.tsv")
               echo "dup x$n sha256=$h first=$first"
-              awk -F'\t' -v h="$h" '$1==h{print "    "$6}' "$OUT/per-file.tsv"
+              awk -F'\t' -v h="$h" '$1==h{print "    "$7}' "$OUT/per-file.tsv"
             fi
           done < "$OUT/sha-counts.txt"
           echo
+          echo "--- class counts by extension ---"
+          awk -F'\t' '{print $5"\t"$6}' "$OUT/per-file.tsv" | sort | uniq -c | awk '{print $2" ext="$3": "$1}'
+          echo
           echo "--- the inputs that opened, as a separate verified subset ---"
-          awk -F'\t' '$5=="PARSED_OK" || $5=="PARTIAL_PARSE" {print $6}' "$OUT/per-file.tsv" | tee "$OUT/opened.txt" | wc -l
+          awk -F'\t' '$5=="PARSED_OK" || $5=="PARTIAL_PARSE" {print $7}' "$OUT/per-file.tsv" | tee "$OUT/opened.txt" | wc -l
           echo
           echo "--- unique-input manifest (one row per distinct sha256, first path wins) ---"
-          awk -F'\t' '!seen[$1]++ {print $1"\t"$5"\t"$6}' "$OUT/per-file.tsv" > "$OUT/unique-corpus-manifest.tsv"
+          awk -F'\t' '!seen[$1]++ {print $1"\t"$5"\t"$7}' "$OUT/per-file.tsv" > "$OUT/unique-corpus-manifest.tsv"
           wc -l < "$OUT/unique-corpus-manifest.tsv"
           cat "$OUT/unique-corpus-manifest.tsv"
           echo
           echo "--- first error line per failing input ---"
-          awk -F'\t' '$5!="PARSED_OK" {print $5"\t"$6"\t"$7}' "$OUT/per-file.tsv"
+          awk -F'\t' '$5!="PARSED_OK" {print $5"\t"$7"\t"$8}' "$OUT/per-file.tsv"
           echo
           echo "--- full per-file table (sha256 size exit pages class path first-error) ---"
           cat "$OUT/per-file.tsv"

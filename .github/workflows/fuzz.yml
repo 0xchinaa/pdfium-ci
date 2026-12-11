@@ -130,7 +130,7 @@ jobs:
           GN
           else
             {
-              echo 'source_set("libfuzzer") {'
+              echo 'source_set("libFuzzer") {'
               echo '  testonly = true'
               echo '  sources = ['
               for f in third_party/libFuzzer/*.cpp; do

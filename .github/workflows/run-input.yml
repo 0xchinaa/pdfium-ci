@@ -19,6 +19,10 @@ on:
         description: 'per-file timeout in seconds'
         required: true
         default: '120'
+      extra_args:
+        description: 'optional extra pdfium_test arguments, e.g. --png or --send-events'
+        required: false
+        default: ''
 
 env:
   PDFIUM_REV: 0e1e2a6f7b72d979f6771d922c61c3c52323632a
@@ -137,6 +141,8 @@ jobs:
           sha256sum out/asan/pdfium_test
 
       - name: Run the input under ASAN
+        env:
+          EXTRA_ARGS: ${{ inputs.extra_args }}
         run: |
           set -uo pipefail
           cd "$HOME/src/pdfium"
@@ -144,6 +150,9 @@ jobs:
           OUT="$HOME/runinput"
           rm -rf "$OUT"; mkdir -p "$OUT/reports" "$OUT/inputs"
           PT="${PER_FILE_TIMEOUT:-120}"
+          EXTRA="${EXTRA_ARGS:-}"
+          echo "extra pdfium_test args: '${EXTRA}'"
+          REPO="$PWD"
           export ASAN_OPTIONS="symbolize=1:detect_leaks=0:abort_on_error=0:exitcode=77"
           export UBSAN_OPTIONS="symbolize=1:print_stacktrace=1:halt_on_error=0"
           SYM="$PWD/third_party/llvm-build/Release+Asserts/bin/llvm-symbolizer"
@@ -191,7 +200,12 @@ jobs:
             name=$(printf '%s' "$p" | tr '/' '_')
             log="$OUT/reports/$name.log"
             cp "$p" "$OUT/inputs/$(basename "$p")"
-            timeout -k 10 "$PT" "$BIN" "$p" > "$log" 2>&1
+            work="$OUT/work/$(basename "$p")"
+            mkdir -p "$work"
+            # Run from a per-input directory so any files pdfium_test produces
+            # (for example --png renders) are attributable to this input and can
+            # be hashed. EXTRA is intentionally word-split.
+            ( cd "$work" && timeout -k 10 "$PT" "$BIN" $EXTRA "$REPO/$p" ) > "$log" 2>&1
             rc=$?
             pages=$(grep -oE 'Processed [0-9]+ pages?' "$log" | head -1 || true)
             # Outcome is classified, never collapsed into "failed". A timeout and an
@@ -220,6 +234,8 @@ jobs:
             echo "exit status: $rc"
             echo "outcome: $outcome"
             echo "sanitizer report: $hit"
+            echo "--- files this input produced (sha256 size name) ---"
+            ( cd "$work" && find . -maxdepth 2 -type f -print0 | sort -z | xargs -0 -r sha256sum ) | tee "$OUT/reports/$name.files.txt" || true
             echo "--- full output, ASAN stderr included whole (symbolized) ---"
             cat "$log"
             echo "--- end of output for $p ---"

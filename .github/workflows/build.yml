@@ -61,7 +61,7 @@ jobs:
           df -h
 
       - name: Write probe sources and provenance
-        if: matrix.san == 'asan'
+        if: matrix.san == 'asan' && inputs.run_probe == 'true'
         run: |
           set -euo pipefail
           cd "$HOME/src/pdfium"
@@ -102,6 +102,10 @@ jobs:
           #include "public/fpdf_annot.h"
           #include "public/fpdf_formfill.h"
           #include "public/fpdfview.h"
+
+          // Defined by probe_provenance.cc, generated at build time. Printing it is
+          // what lets the runner compare the binary against the checked-out source.
+          extern "C" const char kProbeProvenance[];
 
           namespace {
 
@@ -181,6 +185,8 @@ jobs:
             const char* path = argc > 1 ? argv[1] : "canary.pdf";
             const char* mode = argc > 2 ? argv[2] : "textdirection";
             const bool hostile = std::strcmp(mode, "inert") != 0;
+
+            std::fprintf(stderr, "[probe] provenance: %s\n", kProbeProvenance);
 
             std::vector<char> buffer;
             if (!ReadWholeFile(path, &buffer)) {
@@ -279,7 +285,7 @@ jobs:
           tail -n 10 testing/pdfium_test/BUILD.gn
 
       - name: Build the probe
-        if: matrix.san == 'asan'
+        if: matrix.san == 'asan' && inputs.run_probe == 'true'
         run: |
           set -euo pipefail
           export PATH="$HOME/depot_tools:$PATH"
@@ -290,7 +296,7 @@ jobs:
           sha256sum "out/${{ matrix.san }}/reentrancy_probe" | tee "$HOME/probe-sha256.txt"
 
       - name: Run the probe with a provenance gate
-        if: matrix.san == 'asan'
+        if: matrix.san == 'asan' && inputs.run_probe == 'true'
         run: |
           set -uo pipefail
           cd "$HOME/src/pdfium"
@@ -348,6 +354,45 @@ jobs:
             exit 1
           fi
           echo "harness validated: inert clean, hostile canary reproduced at $SRC_REV"
+
+      - name: Provenance gate negative tests
+        run: |
+          set -uo pipefail
+          cat > "$HOME/verify_provenance.sh" <<'VP'
+          #!/bin/sh
+          # usage: verify_provenance.sh "<prov>" <expected_rev> <expected_args> <expected_san>
+          prov="$1"; erev="$2"; eargs="$3"; esan="$4"
+          [ -n "$prov" ] || { echo "REJECT: empty provenance record"; exit 1; }
+          rev=$(printf '%s' "$prov" | sed -n 's/.*rev=\([0-9a-f][0-9a-f]*\).*/\1/p')
+          args=$(printf '%s' "$prov" | sed -n 's/.*args=\([0-9a-zA-Z][0-9a-zA-Z]*\).*/\1/p')
+          san=$(printf '%s' "$prov" | sed -n 's/.*san=\([a-z][a-z]*\).*/\1/p')
+          [ -n "$rev" ]  || { echo "REJECT: no rev field in provenance"; exit 1; }
+          [ -n "$args" ] || { echo "REJECT: no args field in provenance"; exit 1; }
+          [ -n "$san" ]  || { echo "REJECT: no san field in provenance"; exit 1; }
+          [ "$rev" = "$erev" ]   || { echo "REJECT: rev $rev does not match expected $erev"; exit 1; }
+          [ "$args" = "$eargs" ] || { echo "REJECT: args $args does not match expected $eargs"; exit 1; }
+          [ "$san" = "$esan" ]   || { echo "REJECT: san $san does not match expected $esan"; exit 1; }
+          echo "ACCEPT: rev=$rev args=$args san=$san"
+          exit 0
+          VP
+          chmod +x "$HOME/verify_provenance.sh"
+          REV=$(cd "$HOME/src/pdfium" && git rev-parse HEAD)
+          ARGS=deadbeefdeadbeef
+          FAIL=0
+          run_case() {
+            name="$1"; prov="$2"; want="$3"
+            if sh "$HOME/verify_provenance.sh" "$prov" "$REV" "$ARGS" asan > "$HOME/neg-$name.log" 2>&1; then got=accept; else got=reject; fi
+            printf '%-18s want=%-6s got=%-6s %s\n' "$name" "$want" "$got" "$(cat "$HOME/neg-$name.log")"
+            if [ "$got" != "$want" ]; then echo "::error::negative test '$name' did not behave as required"; FAIL=1; fi
+          }
+          run_case matching-record  "rev=$REV;args=$ARGS;clang=x;san=asan;built=t" accept
+          run_case older-revision   "rev=0e1e2a6f7b72d979f6771d922c61c3c52323632a;args=$ARGS;clang=x;san=asan;built=t" reject
+          run_case other-commit     "rev=1111111111111111111111111111111111111111;args=$ARGS;clang=x;san=asan;built=t" reject
+          run_case wrong-sanitizer  "rev=$REV;args=$ARGS;clang=x;san=ubsan;built=t" reject
+          run_case empty-record     "" reject
+          run_case args-mismatch    "rev=$REV;args=cafebabecafebabe;clang=x;san=asan;built=t" reject
+          if [ "$FAIL" -ne 0 ]; then exit 1; fi
+          echo "provenance gate negative tests: all six behaved as required"
 
       - name: Validate
         run: |

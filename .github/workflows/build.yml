@@ -61,7 +61,7 @@ jobs:
           df -h
 
       - name: Write probe sources and provenance
-        if: matrix.san == 'asan' && inputs.run_probe == 'true'
+        if: matrix.san == 'asan'
         run: |
           set -euo pipefail
           cd "$HOME/src/pdfium"
@@ -279,7 +279,7 @@ jobs:
           tail -n 10 testing/pdfium_test/BUILD.gn
 
       - name: Build the probe
-        if: matrix.san == 'asan' && inputs.run_probe == 'true'
+        if: matrix.san == 'asan'
         run: |
           set -euo pipefail
           export PATH="$HOME/depot_tools:$PATH"
@@ -290,7 +290,7 @@ jobs:
           sha256sum "out/${{ matrix.san }}/reentrancy_probe" | tee "$HOME/probe-sha256.txt"
 
       - name: Run the probe with a provenance gate
-        if: matrix.san == 'asan' && inputs.run_probe == 'true'
+        if: matrix.san == 'asan'
         run: |
           set -uo pipefail
           cd "$HOME/src/pdfium"

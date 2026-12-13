@@ -66,7 +66,6 @@ jobs:
           key: ${{ steps.key.outputs.key }}
           restore-keys: |
             ${{ steps.key.outputs.prefix_rev }}
-            ${{ steps.key.outputs.prefix_img }}
 
       - name: Checkout pdfium at pinned revision
         run: |

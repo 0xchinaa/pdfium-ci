@@ -33,6 +33,12 @@ jobs:
           free -h
           nproc
 
+      - name: Check out this repository for publishing
+        uses: actions/checkout@v4
+        with:
+          path: ci
+          fetch-depth: 1
+
       - name: Checkout pdfium at pinned revision
         run: |
           set -euo pipefail
@@ -47,7 +53,22 @@ jobs:
           git rev-parse HEAD | tee "$HOME/pdfium_head.txt"
           df -h
 
+      - name: Compute build cache key
+        id: bkey
+        run: |
+          set -euo pipefail
+          ah=$(printf '%s' "$GN_ARGS" | sha256sum | cut -c1-16)
+          echo "key=pdfium-build-${ImageOS:-linux}-${PDFIUM_REV}-${{ matrix.san }}-${ah}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore a previous build
+        id: brestore
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/src/pdfium/out/${{ matrix.san }}
+          key: ${{ steps.bkey.outputs.key }}
+
       - name: gn gen
+        if: steps.brestore.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           export PATH="$HOME/depot_tools:$PATH"
@@ -56,6 +77,7 @@ jobs:
           cp "out/${{ matrix.san }}/args.gn" "$HOME/args_${{ matrix.san }}.gn"
 
       - name: Build pdfium_test
+        if: steps.brestore.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           export PATH="$HOME/depot_tools:$PATH"
@@ -64,7 +86,7 @@ jobs:
           df -h
 
       - name: Write probe sources and provenance
-        if: matrix.san == 'asan' && inputs.run_probe == 'true'
+        if: matrix.san == 'asan'
         run: |
           set -euo pipefail
           cd "$HOME/src/pdfium"
@@ -319,7 +341,7 @@ jobs:
           tail -n 10 testing/pdfium_test/BUILD.gn
 
       - name: Build the probe
-        if: matrix.san == 'asan' && inputs.run_probe == 'true'
+        if: matrix.san == 'asan'
         run: |
           set -euo pipefail
           export PATH="$HOME/depot_tools:$PATH"
@@ -329,8 +351,24 @@ jobs:
           ls -la "out/${{ matrix.san }}/reentrancy_probe"
           sha256sum "out/${{ matrix.san }}/reentrancy_probe" | tee "$HOME/probe-sha256.txt"
 
+      - name: Save the build for the next run
+        if: steps.brestore.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          echo "before:"; du -sh "out/${{ matrix.san }}"
+          find "out/${{ matrix.san }}" -type f -name '*.d' -delete
+          echo "after:"; du -sh "out/${{ matrix.san }}"
+
+      - name: Save build cache
+        if: steps.brestore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/src/pdfium/out/${{ matrix.san }}
+          key: ${{ steps.bkey.outputs.key }}
+
       - name: Run the probe with a provenance gate
-        if: matrix.san == 'asan' && inputs.run_probe == 'true'
+        if: matrix.san == 'asan'
         run: |
           set -uo pipefail
           cd "$HOME/src/pdfium"
@@ -478,12 +516,11 @@ jobs:
 
       - name: Publish logs to a branch
         if: always()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
           BRANCH="ci-output-${{ github.run_id }}"
-          DEST="$HOME/publish/run-${{ github.run_id }}/${{ matrix.san }}"
+          REPO="$GITHUB_WORKSPACE/ci"
+          DEST="$REPO/run-${{ github.run_id }}/${{ matrix.san }}"
           mkdir -p "$DEST"
           for f in probe-inert.log probe-canary.log probe-focusd.log probe-sha256.txt \
                    build_probe.log VALIDATION_RESULTS.txt BINARY_HASHES.txt \
@@ -493,24 +530,23 @@ jobs:
           for f in "$HOME"/neg-*.log; do if [ -f "$f" ]; then cp "$f" "$DEST/" || true; fi; done
           {
             echo "run_id=${{ github.run_id }}"
-            echo "run_attempt=${{ github.run_attempt }}"
             echo "workflow_sha=${{ github.sha }}"
             echo "pdfium_rev=$PDFIUM_REV"
             echo "sanitizer=${{ matrix.san }}"
             echo "gn_args=$GN_ARGS"
-            echo "runner_os=${{ runner.os }}"
+            echo "runner=${{ runner.os }}"
             echo "published_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } > "$DEST/meta.txt"
-          ( cd "$DEST" && sha256sum * > SHA256SUMS.txt 2>/dev/null || true )
+          ( cd "$DEST" && sha256sum ./* > SHA256SUMS.txt 2>/dev/null || true )
           ls -la "$DEST"
-          cd "$HOME/publish"
-          git init -q
+          cd "$REPO"
           git config user.email "ci@pdfium-ci.local"
           git config user.name "pdfium-ci"
+          git checkout -q -b "$BRANCH"
           git add -A
-          git commit -q -m "ci output: run ${{ github.run_id }} ${{ matrix.san }}"
-          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/${BRANCH}"
-          echo "published to branch ${BRANCH} under run-${{ github.run_id }}/${{ matrix.san }}/"
+          git commit -q -m "ci output: run ${{ github.run_id }} ${{ matrix.san }}" || echo "nothing to commit"
+          git push -q origin "HEAD:refs/heads/$BRANCH"
+          echo "published: branch $BRANCH, path run-${{ github.run_id }}/${{ matrix.san }}/"
 
       - name: Validate
         run: |

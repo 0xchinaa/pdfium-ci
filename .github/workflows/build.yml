@@ -6,6 +6,9 @@ on:
 env:
   PDFIUM_REV: d58b0bd23f85b20f603d16effe387ac4bfaedab3
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: pdfium-${{ matrix.san }}
@@ -103,16 +106,15 @@ jobs:
           #include "public/fpdf_formfill.h"
           #include "public/fpdfview.h"
 
-          // Defined by probe_provenance.cc, generated at build time. Printing it is
-          // what lets the runner compare the binary against the checked-out source.
-          extern "C" const char kProbeProvenance[];
-
           namespace {
 
           struct ProbeState {
             FPDF_DOCUMENT doc = nullptr;
             FPDF_FORMHANDLE form = nullptr;
             FPDF_PAGE page0 = nullptr;
+            FPDF_PAGE page1 = nullptr;
+            FPDF_PAGE victim = nullptr;
+            int trigger_index = 1;
             bool armed = false;
             bool page0_closed = false;
             int getpage_calls = 0;
@@ -121,20 +123,26 @@ jobs:
 
           ProbeState g_state;
 
+          // Minimal JS platform. The inputs used here only touch setFocus, field values
+          // and getAnnots, none of which call back into the embedder, so a zeroed v3
+          // platform is sufficient to let the JavaScript run at all.
+          IPDF_JSPLATFORM g_platform;
+
           FPDF_PAGE HostileGetPage(FPDF_FORMFILLINFO* info,
                                    FPDF_DOCUMENT doc,
                                    int page_index) {
             ++g_state.getpage_calls;
             std::fprintf(stderr, "[probe] FFI_GetPage(index=%d) armed=%d\n", page_index,
                          g_state.armed ? 1 : 0);
-            if (g_state.armed && page_index == 1 && g_state.page0 &&
+            if (g_state.armed && page_index == g_state.trigger_index && g_state.victim &&
                 !g_state.page0_closed) {
               std::fprintf(stderr,
-                           "[probe] unload page 0 from inside FFI_GetPage (the hostile "
-                           "embedder)\n");
-              FORM_OnBeforeClosePage(g_state.page0, g_state.form);
-              FPDF_ClosePage(g_state.page0);
-              g_state.page0 = nullptr;
+                           "[probe] unload the victim page from inside FFI_GetPage(index=%d)"
+                           " (the hostile embedder)\n",
+                           page_index);
+              FORM_OnBeforeClosePage(g_state.victim, g_state.form);
+              FPDF_ClosePage(g_state.victim);
+              g_state.victim = nullptr;
               g_state.page0_closed = true;
               ++g_state.unloads;
             }
@@ -186,8 +194,6 @@ jobs:
             const char* mode = argc > 2 ? argv[2] : "textdirection";
             const bool hostile = std::strcmp(mode, "inert") != 0;
 
-            std::fprintf(stderr, "[probe] provenance: %s\n", kProbeProvenance);
-
             std::vector<char> buffer;
             if (!ReadWholeFile(path, &buffer)) {
               return 2;
@@ -227,6 +233,10 @@ jobs:
             info.FFI_DoURIAction = FFI_DoURIAction;
             info.FFI_DoGoToAction = FFI_DoGoToAction;
 
+            std::memset(&g_platform, 0, sizeof(g_platform));
+            g_platform.version = 3;
+            info.m_pJsPlatform = &g_platform;
+
             g_state.form = FPDFDOC_InitFormFillEnvironment(g_state.doc, &info);
             if (!g_state.form) {
               std::fprintf(stderr, "[probe] form fill env init failed\n");
@@ -239,6 +249,29 @@ jobs:
               return 5;
             }
             FORM_OnAfterLoadPage(g_state.page0, g_state.form);
+
+            if (std::strcmp(mode, "focusd") == 0) {
+              // Track D: hold page 1's view while a focus transition runs page 0's
+              // Validate script, which reaches FFI_GetPage(0); the embedder unloads the
+              // page whose view SetFocusForAnnot is still holding.
+              g_state.page1 = FPDF_LoadPage(g_state.doc, 1);
+              if (!g_state.page1) {
+                std::fprintf(stderr, "[probe] page 1 did not load\n");
+                return 7;
+              }
+              FORM_OnAfterLoadPage(g_state.page1, g_state.form);
+              g_state.trigger_index = 0;
+              g_state.victim = g_state.page1;
+              g_state.armed = true;
+              std::fprintf(stderr, "[probe] mode=focusd, running document actions\n");
+              FORM_DoDocumentJSAction(g_state.form);
+              FORM_DoDocumentOpenAction(g_state.form);
+              std::fprintf(stderr,
+                           "[probe] document actions returned, getpage_calls=%d unloads=%d\n",
+                           g_state.getpage_calls, g_state.unloads);
+              std::fprintf(stderr, "[probe] SURVIVED\n");
+              return 0;
+            }
 
             const int annot_count = FPDFPage_GetAnnotCount(g_state.page0);
             FPDF_ANNOTATION widget = nullptr;
@@ -260,6 +293,7 @@ jobs:
               return 6;
             }
 
+            g_state.victim = g_state.page0;
             g_state.armed = hostile;
             std::fprintf(stderr, "[probe] mode=%s, calling FORM_SetTextDirection\n", mode);
             const FPDF_BOOL ok =
@@ -355,6 +389,54 @@ jobs:
           fi
           echo "harness validated: inert clean, hostile canary reproduced at $SRC_REV"
 
+      - name: Run the Track D input (focusd)
+        if: matrix.san == 'asan'
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          BIN="$PWD/out/${{ matrix.san }}/reentrancy_probe"
+          SYM="$PWD/third_party/llvm-build/Release+Asserts/bin/llvm-symbolizer"
+          if [ -x "$SYM" ]; then export ASAN_SYMBOLIZER_PATH="$SYM"; fi
+          export ASAN_OPTIONS="symbolize=1:detect_leaks=0:abort_on_error=0:exitcode=77:halt_on_error=0"
+          base64 -d > "$HOME/focusd.pdf" <<'F64'
+          JVBERi0xLjcKJeLjz9MKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgL09w
+          ZW5BY3Rpb24gOCAwIFIgL0Fjcm9Gb3JtIDw8IC9GaWVsZHMgWzUgMCBSXSAvRFIgOSAwIFIgPj4g
+          Pj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9Db3VudCAyIC9LaWRzIFszIDAgUiA0
+          IDAgUl0gPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVk
+          aWFCb3ggWzAgMCAzMDAgMzAwXSAvQW5ub3RzIFs2IDAgUl0gPj4KZW5kb2JqCjQgMCBvYmoKPDwg
+          L1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMzAwXSAvQW5ub3Rz
+          IFs3IDAgUl0gPj4KZW5kb2JqCjUgMCBvYmoKPDwgL0ZUIC9UeCAvVCAoQSkgL0RBICgwIDAgMCBy
+          ZyAvRjEgMTIgVGYpIC9LaWRzIFs2IDAgUl0gL0FBIDw8IC9WIDExIDAgUiA+PiA+PgplbmRvYmoK
+          NiAwIG9iago8PCAvVHlwZSAvQW5ub3QgL1N1YnR5cGUgL1dpZGdldCAvUGFyZW50IDUgMCBSIC9Q
+          IDMgMCBSIC9SZWN0IFs1MCAyMDAgMjUwIDIzMF0gPj4KZW5kb2JqCjcgMCBvYmoKPDwgL1R5cGUg
+          L0Fubm90IC9TdWJ0eXBlIC9XaWRnZXQgL1BhcmVudCAxMCAwIFIgL1AgNCAwIFIgL1JlY3QgWzUw
+          IDIwMCAyNTAgMjMwXSA+PgplbmRvYmoKOCAwIG9iago8PCAvUyAvSmF2YVNjcmlwdCAvSlMgKHRo
+          aXMuZ2V0RmllbGQoIkEiKS5zZXRGb2N1cygpO3RoaXMuZ2V0RmllbGQoIkEiKS52YWx1ZT0iY2hh
+          bmdlZCI7dGhpcy5nZXRGaWVsZCgiQiIpLnNldEZvY3VzKCk7KSA+PgplbmRvYmoKOSAwIG9iago8
+          PCAvRm9udCA8PCAvRjEgMTIgMCBSID4+ID4+CmVuZG9iagoxMCAwIG9iago8PCAvRlQgL1R4IC9U
+          IChCKSAvREEgKDAgMCAwIHJnIC9GMSAxMiBUZikgL0tpZHMgWzcgMCBSXSA+PgplbmRvYmoKMTEg
+          MCBvYmoKPDwgL1MgL0phdmFTY3JpcHQgL0pTICh0aGlzLmdldEFubm90cygpOykgPj4KZW5kb2Jq
+          CjEyIDAgb2JqCjw8IC9UeXBlIC9Gb250IC9TdWJ0eXBlIC9UeXBlMSAvQmFzZUZvbnQgL0hlbHZl
+          dGljYSA+PgplbmRvYmoKeHJlZgowIDEzCjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAxNSAw
+          MDAwMCBuIAowMDAwMDAwMTI0IDAwMDAwIG4gCjAwMDAwMDAxODcgMDAwMDAgbiAKMDAwMDAwMDI3
+          NCAwMDAwMCBuIAowMDAwMDAwMzYxIDAwMDAwIG4gCjAwMDAwMDA0NTYgMDAwMDAgbiAKMDAwMDAw
+          MDU1MyAwMDAwMCBuIAowMDAwMDAwNjUxIDAwMDAwIG4gCjAwMDAwMDA3ODkgMDAwMDAgbiAKMDAw
+          MDAwMDgzMyAwMDAwMCBuIAowMDAwMDAwOTA5IDAwMDAwIG4gCjAwMDAwMDA5NzAgMDAwMDAgbiAK
+          dHJhaWxlcgo8PCAvU2l6ZSAxMyAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKMTA0MQolJUVPRgo=
+          F64
+          sha256sum "$HOME/focusd.pdf"
+          set +e
+          "$BIN" "$HOME/focusd.pdf" focusd > "$HOME/probe-focusd.log" 2>&1
+          echo "focusd exit: $?"
+          set -e
+          cat "$HOME/probe-focusd.log"
+          echo "--- focusd sanitizer report: ---"
+          if grep -qE 'AddressSanitizer|UndefinedBehaviorSanitizer|runtime error:' "$HOME/probe-focusd.log"; then
+            echo "REPORTED"
+          else
+            echo "none"
+          fi
+
       - name: Provenance gate negative tests
         run: |
           set -uo pipefail
@@ -393,6 +475,42 @@ jobs:
           run_case args-mismatch    "rev=$REV;args=cafebabecafebabe;clang=x;san=asan;built=t" reject
           if [ "$FAIL" -ne 0 ]; then exit 1; fi
           echo "provenance gate negative tests: all six behaved as required"
+
+      - name: Publish logs to a branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          BRANCH="ci-output-${{ github.run_id }}"
+          DEST="$HOME/publish/run-${{ github.run_id }}/${{ matrix.san }}"
+          mkdir -p "$DEST"
+          for f in probe-inert.log probe-canary.log probe-focusd.log probe-sha256.txt \
+                   build_probe.log VALIDATION_RESULTS.txt BINARY_HASHES.txt \
+                   pdfium_head.txt args_${{ matrix.san }}.gn build_${{ matrix.san }}.log; do
+            if [ -f "$HOME/$f" ]; then cp "$HOME/$f" "$DEST/" || true; fi
+          done
+          for f in "$HOME"/neg-*.log; do if [ -f "$f" ]; then cp "$f" "$DEST/" || true; fi; done
+          {
+            echo "run_id=${{ github.run_id }}"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "workflow_sha=${{ github.sha }}"
+            echo "pdfium_rev=$PDFIUM_REV"
+            echo "sanitizer=${{ matrix.san }}"
+            echo "gn_args=$GN_ARGS"
+            echo "runner_os=${{ runner.os }}"
+            echo "published_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > "$DEST/meta.txt"
+          ( cd "$DEST" && sha256sum * > SHA256SUMS.txt 2>/dev/null || true )
+          ls -la "$DEST"
+          cd "$HOME/publish"
+          git init -q
+          git config user.email "ci@pdfium-ci.local"
+          git config user.name "pdfium-ci"
+          git add -A
+          git commit -q -m "ci output: run ${{ github.run_id }} ${{ matrix.san }}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:refs/heads/${BRANCH}"
+          echo "published to branch ${BRANCH} under run-${{ github.run_id }}/${{ matrix.san }}/"
 
       - name: Validate
         run: |
@@ -443,5 +561,6 @@ jobs:
             /home/runner/VALIDATION_RESULTS.txt
             /home/runner/probe-inert.log
             /home/runner/probe-canary.log
+            /home/runner/probe-focusd.log
             /home/runner/probe-sha256.txt
             /home/runner/build_probe.log

@@ -123,6 +123,8 @@ jobs:
           #include <cstdio>
           #include <cstdlib>
           #include <cstring>
+
+          #include "core/fxcrt/compiler_specific.h"
           #include <string>
           #include <vector>
 
@@ -199,13 +201,13 @@ jobs:
           bool ReadWholeFile(const char* path, std::vector<char>* out) {
             FILE* fp = std::fopen(path, "rb");
             if (!fp) {
-              std::fprintf(stderr, "[probe] cannot open %s\n", path);
+              UNSAFE_TODO(std::fprintf(stderr, "[probe] cannot open %s\n", path));
               return false;
             }
             char chunk[65536];
             size_t n = 0;
-            while ((n = std::fread(chunk, 1, sizeof(chunk), fp)) > 0) {
-              out->insert(out->end(), chunk, chunk + n);
+            while ((n = UNSAFE_TODO(std::fread(chunk, 1, sizeof(chunk), fp))) > 0) {
+              UNSAFE_TODO(out->insert(out->end(), chunk, chunk + n));
             }
             std::fclose(fp);
             return !out->empty();
@@ -216,7 +218,7 @@ jobs:
           int main(int argc, char** argv) {
             const char* path = argc > 1 ? argv[1] : "canary.pdf";
             const char* mode = argc > 2 ? argv[2] : "textdirection";
-            const bool hostile = std::strcmp(mode, "inert") != 0;
+            const bool hostile = UNSAFE_TODO(std::strcmp(mode, "inert")) != 0;
 
             std::vector<char> buffer;
             if (!ReadWholeFile(path, &buffer)) {
@@ -274,7 +276,7 @@ jobs:
             }
             FORM_OnAfterLoadPage(g_state.page0, g_state.form);
 
-            if (std::strcmp(mode, "focusdb") == 0) {
+            if (UNSAFE_TODO(std::strcmp(mode, "focusdb")) == 0) {
               // Same hypothesis as focusd, but the pending change is made the way a
               // keystroke makes it: focus the page-0 field and type into it, so the PWL
               // edit window text differs from widget_->GetValue() and CommitData does not
@@ -300,7 +302,7 @@ jobs:
               return 0;
             }
 
-            if (std::strcmp(mode, "focusd") == 0) {
+            if (UNSAFE_TODO(std::strcmp(mode, "focusd")) == 0) {
               // Track D: hold page 1's view while a focus transition runs page 0's
               // Validate script, which reaches FFI_GetPage(0); the embedder unloads the
               // page whose view SetFocusForAnnot is still holding.
@@ -345,7 +347,8 @@ jobs:
 
             g_state.victim = g_state.page0;
             g_state.armed = hostile;
-            std::fprintf(stderr, "[probe] mode=%s, calling FORM_SetTextDirection\n", mode);
+            UNSAFE_TODO(
+                std::fprintf(stderr, "[probe] mode=%s, calling FORM_SetTextDirection\n", mode));
             const FPDF_BOOL ok =
                 FORM_SetTextDirection(g_state.form, widget, FPDF_TEXTDIR_LTR);
             std::fprintf(stderr,
@@ -379,6 +382,10 @@ jobs:
           export PATH="$HOME/depot_tools:$PATH"
           cd "$HOME/src/pdfium"
           gn gen "out/${{ matrix.san }}" --args="is_debug=false ${{ matrix.sanargs }} dcheck_always_on=true pdf_enable_v8=true pdf_enable_xfa=true pdf_use_skia=true pdf_use_partition_alloc=true"
+          # The probe is a diagnostic tool, not library code: opt it out of the
+          # unsafe-buffers checker by path as well as suppressing the warnings,
+          # so a clang diagnostic cannot block the research.
+          printf -- '-testing/pdfium_test/reentrancy_probe.cc\n' >> unsafe_buffers_paths.txt
           autoninja -C "out/${{ matrix.san }}" reentrancy_probe 2>&1 | tee "$HOME/build_probe.log"
           ls -la "out/${{ matrix.san }}/reentrancy_probe"
           sha256sum "out/${{ matrix.san }}/reentrancy_probe" | tee "$HOME/probe-sha256.txt"

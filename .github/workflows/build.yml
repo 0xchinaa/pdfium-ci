@@ -121,10 +121,12 @@ jobs:
           //                   report anything.
 
           #include <cstdio>
+          #include <memory>
           #include <cstdlib>
           #include <cstring>
 
           #include "core/fxcrt/compiler_specific.h"
+          #include "testing/v8_initializer.h"
           #include <string>
           #include <vector>
 
@@ -225,11 +227,25 @@ jobs:
               return 2;
             }
 
+            // V8 must have a platform before PDFium creates an isolate for the form
+            // filler's JavaScript. Without this the first script touch dies inside
+            // v8::internal::IsolateGroup::Acquire with a null dereference, which is what
+            // the first inert run did.
+            std::unique_ptr<v8::Platform> platform;
+          #ifdef PDF_ENABLE_V8
+            platform = InitializeV8ForPDFium(argv[0], std::string());
+            if (!platform) {
+              UNSAFE_TODO(std::fprintf(stderr, "[probe] V8 platform init failed\n"));
+              return 9;
+            }
+          #endif
+
             FPDF_LIBRARY_CONFIG config;
             std::memset(&config, 0, sizeof(config));
-            config.version = 2;
+            config.version = 3;
             config.m_pIsolate = nullptr;
             config.m_v8EmbedderSlot = 0;
+            config.m_pPlatform = platform.get();
             FPDF_InitLibraryWithConfig(&config);
 
             g_state.doc = FPDF_LoadMemDocument(buffer.data(),
@@ -362,11 +378,15 @@ jobs:
           cat >> testing/pdfium_test/BUILD.gn <<'GN'
 
           executable("reentrancy_probe") {
+            testonly = true
             sources = [
               "probe_provenance.cc",
               "reentrancy_probe.cc",
             ]
-            deps = [ "//:pdfium" ]
+            deps = [
+              "//:pdfium",
+              "//testing:test_support",
+            ]
             cflags = [
               "-Wno-unsafe-buffer-usage",
               "-Wno-unsafe-buffer-usage-in-libc-call",

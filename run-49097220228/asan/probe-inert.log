@@ -1,0 +1,27 @@
+AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==20853==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000000 (pc 0x5652972e2b08 bp 0x7ffc2e2e0d20 sp 0x7ffc2e2e0ce0 T0)
+==20853==The signal is caused by a READ memory access.
+==20853==HINT: address points to the zero page.
+    #0 0x5652972e2b08 in v8::internal::IsolateGroup::Acquire() third_party/libc++/src/include/__atomic/support/c11.h:91:10
+    #1 0x5652972e5bfb in v8::Isolate::New(v8::Isolate::CreateParams const&) v8/src/init/isolate-group.h:111:64
+    #2 0x565297149b68 in FXJS_GetIsolate(v8::Isolate**) fxjs/cfxjs_engine.cpp:339:21
+    #3 0x5652971d4c94 in CJS_Runtime::CJS_Runtime(CPDFSDK_FormFillEnvironment*) fxjs/cjs_runtime.cpp:64:24
+    #4 0x565297144df7 in IJS_Runtime::Create(CPDFSDK_FormFillEnvironment*) third_party/libc++/src/include/__memory/unique_ptr.h:708:30
+    #5 0x5652970d3896 in CPDFSDK_FormFillEnvironment::GetIJSRuntime() fpdfsdk/cpdfsdk_formfillenvironment.cpp:400:20
+    #6 0x5652970deea4 in CPDFSDK_InteractiveForm::OnFormat(CPDF_FormField*) fpdfsdk/cpdfsdk_interactiveform.cpp:319:43
+    #7 0x5652970eff0c in CPDFSDK_Widget::OnLoad() fpdfsdk/cpdfsdk_widget.cpp:710:29
+    #8 0x5652970e5709 in CPDFSDK_PageView::LoadFXAnnots() fpdfsdk/cpdfsdk_pageview.cpp:610:29
+    #9 0x5652970d18e7 in CPDFSDK_FormFillEnvironment::GetOrCreatePageView(IPDF_Page*) fpdfsdk/cpdfsdk_formfillenvironment.cpp:751:14
+    #10 0x5652970f11bd in FORM_OnAfterLoadPage fpdfsdk/fpdf_formfill.cpp:200:39
+    #11 0x565296635618 in main testing/pdfium_test/reentrancy_probe.cc:171:3
+    #12 0x7f4611229d8f  (/lib/x86_64-linux-gnu/libc.so.6+0x29d8f) (BuildId: 12b87db2df813df96f66d6f02dd18ea5c8b7cf8d)
+
+==20853==Register values:
+rax = 0x0000000000000000  rbx = 0x0000000000000000  rcx = 0x0000000000000000  rdx = 0x00007b66101e18a0  
+rdi = 0x0000000000000000  rsi = 0x000056529f6b5e20  rbp = 0x00007ffc2e2e0d20  rsp = 0x00007ffc2e2e0ce0  
+ r8 = 0x0000000000000001   r9 = 0x00007f46113a1000  r10 = 0x00007fffffffff01  r11 = 0x000056529f189240  
+r12 = 0x00007b460eef1b00  r13 = 0x00000f68c1dde360  r14 = 0x00007b460eef1b00  r15 = 0x0000000000000000  
+AddressSanitizer can not provide additional info.
+SUMMARY: AddressSanitizer: SEGV third_party/libc++/src/include/__atomic/support/c11.h:91:10 in v8::internal::IsolateGroup::Acquire()
+==20853==ABORTING

@@ -1,0 +1,7 @@
+is_debug = false
+is_asan = true
+dcheck_always_on = true
+pdf_enable_v8 = true
+pdf_enable_xfa = true
+pdf_use_skia = true
+pdf_use_partition_alloc = true

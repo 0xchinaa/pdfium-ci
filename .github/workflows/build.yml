@@ -60,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           ah=$(printf '%s' "$GN_ARGS" | sha256sum | cut -c1-16)
-          echo "key=pdfium-build-${ImageOS:-linux}-${PDFIUM_REV}-${{ matrix.san }}-${ah}" >> "$GITHUB_OUTPUT"
+          echo "key=pdfium-build-v2-${ImageOS:-linux}-${PDFIUM_REV}-${{ matrix.san }}-${ah}" >> "$GITHUB_OUTPUT"
 
       - name: Restore a previous build
         id: brestore

@@ -1,0 +1,199 @@
+name: probe
+
+# Builds a standalone reentrancy probe against PDFium at the pinned revision and
+# runs it under ASAN. The probe is a hostile embedder: its FFI_GetPage unloads a
+# page while PDFium is still using it, which is what Chrome's page cache does.
+#
+# Two runs, and the verdict is inverted relative to run-input:
+#   inert         - hostile unload disabled. MUST be clean. If this reports,
+#                   the probe itself is wrong.
+#   textdirection - hostile unload enabled, driving FORM_SetTextDirection() on a
+#                   field whose second widget sits on page 1. On the shipped
+#                   M160 revision this reproduces the known upstream bug fixed
+#                   on 2026-12-10 (PDFium 589943113), which is what validates
+#                   the harness. A clean hostile run means the harness does not
+#                   reach the call-out and must not be trusted for candidates.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'probe mode to run: textdirection, inert, or both'
+        required: true
+        default: 'both'
+
+env:
+  PDFIUM_REV: d58b0bd23f85b20f603d16effe387ac4bfaedab3
+  GN_ARGS: is_debug=false is_asan=true dcheck_always_on=true pdf_enable_v8=true pdf_enable_xfa=true pdf_use_skia=true pdf_use_partition_alloc=true
+  CACHE_VERSION: probe-v1
+
+jobs:
+  probe:
+    name: reentrancy-probe
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo rm -rf /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+
+      - name: Compute cache key
+        id: key
+        run: |
+          set -euo pipefail
+          args_hash=$(printf '%s' "$GN_ARGS" | sha256sum | cut -c1-16)
+          key="pdfium-probe-out-${CACHE_VERSION}-${ImageOS:-linux}-${PDFIUM_REV}-${args_hash}"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "cache key: $key"
+
+      - name: Restore compiled output
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/src/pdfium/out/asan
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Checkout pdfium at pinned revision
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          export PATH="$HOME/depot_tools:$PATH"
+          mkdir -p "$HOME/src" && cd "$HOME/src"
+          fetch pdfium
+          cd pdfium
+          git checkout "$PDFIUM_REV"
+          gclient sync -D --no-history
+          git rev-parse HEAD | tee "$HOME/pdfium_head.txt"
+
+      - name: Detect an existing probe binary
+        id: detect
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          have=false
+          if [ -x out/asan/reentrancy_probe ]; then have=true; fi
+          echo "have_probe=$have" >> "$GITHUB_OUTPUT"
+          echo "have_probe=$have"
+
+      - name: Install the probe into the pdfium checkout
+        if: steps.detect.outputs.have_probe != 'true'
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          cp "$GITHUB_WORKSPACE/probe/reentrancy_probe.cc" testing/pdfium_test/reentrancy_probe.cc
+          cat >> testing/pdfium_test/BUILD.gn <<'GN'
+
+executable("reentrancy_probe") {
+  sources = [ "reentrancy_probe.cc" ]
+  deps = [ "//:pdfium" ]
+}
+GN
+          tail -n 8 testing/pdfium_test/BUILD.gn
+
+      - name: gn gen
+        if: steps.detect.outputs.have_probe != 'true'
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          gn gen out/asan --args="$GN_ARGS"
+
+      - name: Build the probe
+        if: steps.detect.outputs.have_probe != 'true'
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/src/pdfium"
+          autoninja -C out/asan reentrancy_probe 2>&1 | tee "$HOME/build_probe.log"
+          ls -la out/asan/reentrancy_probe
+          sha256sum out/asan/reentrancy_probe
+
+      - name: Save compiled output (keeps object files so later runs are cheap)
+        if: steps.detect.outputs.have_probe != 'true'
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          echo "before:"; du -sh out/asan
+          find out/asan -type f -name '*.d' -delete
+          echo "after:"; du -sh out/asan
+
+      - name: Save cache
+        if: steps.detect.outputs.have_probe != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/src/pdfium/out/asan
+          key: ${{ steps.key.outputs.key }}
+
+      - name: Decode the canary input
+        run: |
+          set -euo pipefail
+          base64 -d "$GITHUB_WORKSPACE/probe/canary_setfocus.pdf.b64" > "$HOME/canary.pdf"
+          ls -l "$HOME/canary.pdf"
+          sha256sum "$HOME/canary.pdf"
+          head -c 8 "$HOME/canary.pdf"; echo
+
+      - name: Run the probe
+        run: |
+          set -uo pipefail
+          cd "$HOME/src/pdfium"
+          BIN="$PWD/out/asan/reentrancy_probe"
+          SYM="$PWD/third_party/llvm-build/Release+Asserts/bin/llvm-symbolizer"
+          if [ -x "$SYM" ]; then export ASAN_SYMBOLIZER_PATH="$SYM"; fi
+          export ASAN_OPTIONS="symbolize=1:detect_leaks=0:abort_on_error=0:exitcode=77:halt_on_error=0"
+          export UBSAN_OPTIONS="symbolize=1:print_stacktrace=1:halt_on_error=0"
+          sha256sum "$BIN" | tee "$HOME/probe-sha256.txt"
+          mode="${{ inputs.mode }}"
+          run_one() {
+            local m="$1"
+            echo "================ probe mode: $m ================"
+            set +e
+            timeout -k 10 120 "$BIN" "$HOME/canary.pdf" "$m" > "$HOME/probe-$m.log" 2>&1
+            echo "exit status: $?"
+            set -e
+            cat "$HOME/probe-$m.log"
+            echo "================ end mode: $m ================"
+          }
+          set -e
+          if [ "$mode" = "both" ] || [ "$mode" = "inert" ]; then run_one inert; fi
+          if [ "$mode" = "both" ] || [ "$mode" = "textdirection" ]; then run_one textdirection; fi
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-run
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            /home/runner/probe-inert.log
+            /home/runner/probe-textdirection.log
+            /home/runner/probe-sha256.txt
+            /home/runner/pdfium_head.txt
+            /home/runner/build_probe.log
+
+      - name: Verdict
+        if: always()
+        run: |
+          set -uo pipefail
+          inert_hit=0; hostile_hit=0
+          if grep -qE 'AddressSanitizer|UndefinedBehaviorSanitizer|runtime error:' "$HOME/probe-inert.log" 2>/dev/null; then inert_hit=1; fi
+          if grep -qE 'AddressSanitizer|UndefinedBehaviorSanitizer|runtime error:' "$HOME/probe-textdirection.log" 2>/dev/null; then hostile_hit=1; fi
+          echo "inert run sanitizer report:   $inert_hit   (must be 0)"
+          echo "hostile run sanitizer report: $hostile_hit (canary: must be 1 on the shipped revision)"
+          if [ "$inert_hit" -ne 0 ]; then
+            echo "::error::the inert control reported, so the probe itself is wrong - do not trust any candidate result from this build"
+            exit 1
+          fi
+          if [ "$hostile_hit" -eq 0 ]; then
+            echo "::error::the hostile canary did not reproduce, so the harness never reached the call-out - candidate results would be meaningless"
+            exit 1
+          fi
+          echo "harness validated: inert clean, hostile canary reproduced"

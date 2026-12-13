@@ -401,6 +401,7 @@ jobs:
               "//testing:test_support",
             ]
             defines = [ "V8_USE_EXTERNAL_STARTUP_DATA" ]
+            include_dirs = [ "//v8/include" ]
             cflags = [
               "-Wno-unsafe-buffer-usage",
               "-Wno-unsafe-buffer-usage-in-libc-call",

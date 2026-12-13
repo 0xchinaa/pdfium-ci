@@ -1,0 +1,81 @@
+offline mode
+ninja: Entering directory `out/asan'
+
+
+disable fast local for non-interactive: fastlocal=1->0
+ use `--fast_local` to enable fast local with non-interactive mode
+schedule pending:1+ready:0 (node:2244 edge:2)
+build start: Ready 1 Pending 1
+rebuild manifest finished
+
+loading build.ninja... done 73.718367ms
+load siso config done 253.185189ms
+schedule pending:1+ready:0 (node:21545 edge:2)
+build start: Ready 1 Pending 1
+rebuild manifest finished
+schedule pending:1+ready:0 (node:21545 edge:3)
+build start: Ready 179 Pending 4753
+[0/1438] 0.49s S CXX obj/testing/pdfium_test/reentrancy_probe/reentrancy_probe.o obj/testing/pdfium_test/reentrancy_probe/reentrancy_probe.dwo
+[0/1326] 0.49s S CXX obj/testing/pdfium_test/reentrancy_probe/probe_provenance.o obj/testing/pdfium_test/reentrancy_probe/probe_provenance.dwo
+[0/775] 0.52s F CXX obj/testing/pdfium_test/reentrancy_probe/probe_provenance.o obj/testing/pdfium_test/reentrancy_probe/probe_provenance.dwo
+[1/3] 0.67s E CXX obj/testing/pdfium_test/reentrancy_probe/reentrancy_probe.o obj/testing/pdfium_test/reentrancy_probe/reentrancy_probe.dwo	
+FAILED: 3aa7b732-1063-4b67-97fc-e13585b87c22 "./obj/testing/pdfium_test/reentrancy_probe/reentrancy_probe.o" CXX obj/testing/pdfium_test/reentrancy_probe/reentrancy_probe.o obj/testing/pdfium_test/reentrancy_probe/reentrancy_probe.dwo
+err: exit=1
+../../third_party/llvm-build/Release+Asserts/bin/clang++ -MMD -MF obj/testing/pdfium_test/reentrancy_probe/reentrancy_probe.o.d -D__STDC_CONSTANT_MACROS -D__STDC_FORMAT_MACROS -D_FILE_OFFSET_BITS=64 -D_LARGEFILE_SOURCE -D_LARGEFILE64_SOURCE -D_GNU_SOURCE -DCR_CLANG_REVISION=\"llvmorg-24-init-14453-ge063be79-1\" -D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE -D_LIBCPP_DISABLE_VISIBILITY_ANNOTATIONS -D_LIBCPP_INSTRUMENTED_WITH_ASAN=1 -DCR_LIBCXX_REVISION=9ba7713d3a0f1e179904c984bb626748b15e57d6 -DCR_SYSROOT_KEY=20250129T203412Z-3 -DDCHECK_ALWAYS_ON=1 -DUSE_UDEV -DUSE_AURA=1 -DUSE_GLIB=1 -DUSE_OZONE=1 -DADDRESS_SANITIZER -DNDEBUG -DNVALGRIND -DDYNAMIC_ANNOTATIONS_ENABLED=0 -DCHROMIUM -DLIBYUV_DISABLE_NEON -DLIBYUV_DISABLE_SVE -DLIBYUV_DISABLE_SME -DLIBYUV_DISABLE_LSX -DLIBYUV_DISABLE_LASX -DPDF_ENABLE_BROTLI -DPDF_ENABLE_V8 -DPDF_ENABLE_XFA -DPDF_USE_AGG -DPDF_USE_SKIA -DPDF_ENABLE_FREETYPE -DU_USING_ICU_NAMESPACE=0 -DU_ENABLE_DYLOAD=0 -DUSE_CHROMIUM_ICU=1 -DU_ENABLE_TRACING=1 -DU_ENABLE_RESOURCE_TRACING=0 -DU_STATIC_IMPLEMENTATION -DICU_UTIL_DATA_IMPL=ICU_UTIL_DATA_FILE -I../.. -Igen -I../../buildtools/third_party/libc++ -I../../third_party/libyuv/include -I../../third_party/abseil-cpp -I../../third_party/icu/source/common -I../../third_party/icu/source/i18n -I../../base/allocator/partition_allocator/src -Igen/base/allocator/partition_allocator/src -Wno-unsafe-buffer-usage -Wno-unsafe-buffer-usage-in-libc-call -Wall -Wextra -Wimplicit-fallthrough -Wextra-semi -Wunreachable-code-aggressive -Wgnu -Wno-gnu-anonymous-struct -Wno-gnu-conditional-omitted-operand -Wno-gnu-include-next -Wno-gnu-label-as-value -Wno-gnu-redeclared-enum -Wno-gnu-statement-expression -Wno-gnu-zero-variadic-macro-arguments -Wno-zero-length-array -Wthread-safety -Wno-unused-template -Wno-missing-field-initializers -Wno-unused-parameter -Wno-psabi -Wno-stringop-overread -Wloop-analysis -Wno-unneeded-internal-declaration -Wno-cast-function-type -Wno-thread-safety-reference-return -Wno-nontrivial-memcall -Wno-uninitialized-const-pointer -Wno-unused-but-set-global -Wexit-time-destructors -Wshadow -Werror -Werror=\#pragma-messages -fno-delete-null-pointer-checks -fno-strict-overflow -fno-ident -fno-math-errno -fno-strict-aliasing -fstack-protector -funwind-tables -fPIC -pthread -fcolor-diagnostics -fdiagnostics-show-inlining-chain -fmerge-all-constants -fcrash-diagnostics-dir=../clang-crashreports -fno-lifetime-dse -mllvm -instcombine-lower-dbg-declare=0 -mllvm -split-threshold-for-reg-with-hint=0 -ffp-contract=off -Wa,--crel,--allow-experimental-crel -fcomplete-member-pointers --target=x86_64-unknown-linux-gnu -msse3 -Wno-builtin-macro-redefined -D__DATE__= -D__TIME__= -D__TIMESTAMP__= -ffile-compilation-dir=. -no-canonical-prefixes -O2 -fdata-sections -ffunction-sections -fno-unique-section-names -fno-omit-frame-pointer -gdwarf-4 -g1 -gsplit-dwarf -fsanitize=array-bounds -fsanitize-trap=array-bounds -fsanitize-ignore-for-ubsan-feature=array-bounds -Wno-unsafe-buffer-usage-in-static-sized-array -fsanitize=return -fsanitize-trap=return -fsanitize-ignore-for-ubsan-feature=return -fsanitize=unreachable -fsanitize-trap=unreachable -fsanitize-ignore-for-ubsan-feature=unreachable -gcolumn-info -fsanitize=address -fno-sanitize-address-globals-dead-stripping -fvisibility=hidden -Wheader-hygiene -Wstring-conversion -Wtautological-overlap-compare -Xclang -add-plugin -Xclang find-bad-constructs -Xclang -plugin-arg-find-bad-constructs -Xclang check-stack-allocated -Xclang -plugin-arg-find-bad-constructs -Xclang relax-ctor-checks-for-aggregates -Xclang -plugin-arg-find-bad-constructs -Xclang check-ipc -Xclang -add-plugin -Xclang raw-ptr-plugin -Xclang -plugin-arg-raw-ptr-plugin -Xclang check-raw-ptr-to-stack-allocated -Xclang -plugin-arg-raw-ptr-plugin -Xclang disable-check-raw-ptr-to-stack-allocated-error -Xclang -plugin-arg-raw-ptr-plugin -Xclang raw-ptr-exclude-path=../../third_party/dawn/ -Xclang -plugin-arg-raw-ptr-plugin -Xclang raw-ptr-exclude-path=../../build/config/clang/chrome/test/fuzzing/webidl_fuzzing/ -Xclang -plugin-arg-raw-ptr-plugin -Xclang no-special-treatment-for-oilpanized-paths -Xclang -plugin-arg-raw-ptr-plugin -Xclang check-raw-ptr-in-blink -DUNSAFE_BUFFERS_BUILD -Wunsafe-buffer-usage -Wno-error=unsafe-buffer-usage -Wno-unsafe-buffer-usage-main-argv -Xclang -add-plugin -Xclang unsafe-buffers -Xclang -plugin-arg-unsafe-buffers -Xclang ../../unsafe_buffers_paths.txt -Wno-invalid-offsetof -Wenum-compare-conditional -Wno-nullability-completeness -std=c++20 -Wno-trigraphs -gsimple-template-names -fno-exceptions -fno-rtti -nostdinc++ -isystem../../third_party/libc++/src/include -isystem../../third_party/libc++abi/src/include --sysroot=../../build/linux/debian_bullseye_amd64-sysroot -fvisibility-inlines-hidden  -fmodule-name="//testing/pdfium_test:reentrancy_probe_Private" -c ../../testing/pdfium_test/reentrancy_probe.cc -o obj/testing/pdfium_test/reentrancy_probe/reentrancy_probe.o
+build step: cxx "./obj/testing/pdfium_test/reentrancy_probe/reentrancy_probe.o"
+siso_rule: clang/cxx
+stderr:
+../../testing/pdfium_test/reentrancy_probe.cc:96:5: error: function 'fprintf' is unsafe [-Werror,-Wunsafe-buffer-usage-in-libc-call]
+   96 |     std::fprintf(stderr, "[probe] cannot open %s\n", path);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../testing/pdfium_test/reentrancy_probe.cc:96:5: note: See //docs/unsafe_buffers.md for help.
+../../testing/pdfium_test/reentrancy_probe.cc:96:54: error: string argument is not guaranteed to be null-terminated
+   96 |     std::fprintf(stderr, "[probe] cannot open %s\n", path);
+      |                                                      ^~~~
+../../testing/pdfium_test/reentrancy_probe.cc:96:54: note: See //docs/unsafe_buffers.md for help.
+../../testing/pdfium_test/reentrancy_probe.cc:101:15: error: function 'fread' is unsafe [-Werror,-Wunsafe-buffer-usage-in-libc-call]
+  101 |   while ((n = std::fread(chunk, 1, sizeof(chunk), fp)) > 0) {
+      |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../testing/pdfium_test/reentrancy_probe.cc:101:15: note: See //docs/unsafe_buffers.md for help.
+../../testing/pdfium_test/reentrancy_probe.cc:102:36: error: unsafe pointer arithmetic [-Werror,-Wunsafe-buffer-usage]
+  102 |     out->insert(out->end(), chunk, chunk + n);
+      |                                    ^~~~~
+../../testing/pdfium_test/reentrancy_probe.cc:102:36: note: See //docs/unsafe_buffers.md for help.
+../../testing/pdfium_test/reentrancy_probe.cc:113:24: error: function 'strcmp' is unsafe [-Werror,-Wunsafe-buffer-usage-in-libc-call]
+  113 |   const bool hostile = std::strcmp(mode, "inert") != 0;
+      |                        ^~~~~~~~~~~~~~~~~~~~~~~~~~
+../../testing/pdfium_test/reentrancy_probe.cc:113:24: note: See //docs/unsafe_buffers.md for help.
+../../testing/pdfium_test/reentrancy_probe.cc:171:7: error: function 'strcmp' is unsafe [-Werror,-Wunsafe-buffer-usage-in-libc-call]
+  171 |   if (std::strcmp(mode, "focusdb") == 0) {
+      |       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../testing/pdfium_test/reentrancy_probe.cc:171:7: note: See //docs/unsafe_buffers.md for help.
+../../testing/pdfium_test/reentrancy_probe.cc:197:7: error: function 'strcmp' is unsafe [-Werror,-Wunsafe-buffer-usage-in-libc-call]
+  197 |   if (std::strcmp(mode, "focusd") == 0) {
+      |       ^~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../testing/pdfium_test/reentrancy_probe.cc:197:7: note: See //docs/unsafe_buffers.md for help.
+../../testing/pdfium_test/reentrancy_probe.cc:242:3: error: function 'fprintf' is unsafe [-Werror,-Wunsafe-buffer-usage-in-libc-call]
+  242 |   std::fprintf(stderr, "[probe] mode=%s, calling FORM_SetTextDirection\n", mode);
+      |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+../../testing/pdfium_test/reentrancy_probe.cc:242:3: note: See //docs/unsafe_buffers.md for help.
+../../testing/pdfium_test/reentrancy_probe.cc:242:76: error: string argument is not guaranteed to be null-terminated
+  242 |   std::fprintf(stderr, "[probe] mode=%s, calling FORM_SetTextDirection\n", mode);
+      |                                                                            ^~~~
+../../testing/pdfium_test/reentrancy_probe.cc:242:76: note: See //docs/unsafe_buffers.md for help.
+9 errors generated.
+
+
+build failed
+
+	
+noexec:0 local:2 remote:0 cache:0 skip:4929
+  cache-write:0(err:0) fallback:0 retry:0
+fs: ops: 618(err:5) / r:596(err:0) 129.89MiB / w:0(err:0) 0B
+
+
+shutdown cloud logging/monitoring done 9.054µs
+
+ 0.71s Build Failure: 2 done, 1 failed, 1 remaining - 2.83/s
+ cannot make progress due to previous 1 errors: exit=1
+see ./out/asan/siso_output for full command line and output
+ or ./out/asan/siso.INFO
+use ./out/asan/siso_failed_commands.sh to re-run failed commands

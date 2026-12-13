@@ -129,6 +129,7 @@ jobs:
 
           #include "core/fxcrt/compiler_specific.h"
           #include "testing/v8_initializer.h"
+          #include "v8/include/v8-initialization.h"
           #include "v8/include/v8-platform.h"
           #include <string>
           #include <vector>
@@ -236,7 +237,16 @@ jobs:
             // the first inert run did.
             std::unique_ptr<v8::Platform> platform;
           #ifdef PDF_ENABLE_V8
+            // This build defines V8_USE_EXTERNAL_STARTUP_DATA, so the initializer that
+            // exists is the one that also loads snapshot_blob.bin from the executable's
+            // directory (which is out/<san>, where the build puts it).
+          #ifdef V8_USE_EXTERNAL_STARTUP_DATA
+            v8::StartupData snapshot;
+            platform = InitializeV8ForPDFiumWithStartupData(
+                argv[0], std::string(), std::string(), &snapshot);
+          #else
             platform = InitializeV8ForPDFium(argv[0], std::string());
+          #endif
             if (!platform) {
               UNSAFE_TODO(std::fprintf(stderr, "[probe] V8 platform init failed\n"));
               return 9;
@@ -390,6 +400,7 @@ jobs:
               "//:pdfium",
               "//testing:test_support",
             ]
+            defines = [ "V8_USE_EXTERNAL_STARTUP_DATA" ]
             cflags = [
               "-Wno-unsafe-buffer-usage",
               "-Wno-unsafe-buffer-usage-in-libc-call",

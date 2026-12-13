@@ -385,7 +385,10 @@ jobs:
           # The probe is a diagnostic tool, not library code: opt it out of the
           # unsafe-buffers checker by path as well as suppressing the warnings,
           # so a clang diagnostic cannot block the research.
-          printf -- '-testing/pdfium_test/reentrancy_probe.cc\n' >> unsafe_buffers_paths.txt
+          # Idempotent: appending a duplicate line would change a build input and
+          # invalidate every object that was compiled with the plugin.
+          grep -qxF -- '-testing/pdfium_test/reentrancy_probe.cc' unsafe_buffers_paths.txt ||
+            printf -- '-testing/pdfium_test/reentrancy_probe.cc\n' >> unsafe_buffers_paths.txt
           autoninja -C "out/${{ matrix.san }}" reentrancy_probe 2>&1 | tee "$HOME/build_probe.log"
           ls -la "out/${{ matrix.san }}/reentrancy_probe"
           sha256sum "out/${{ matrix.san }}/reentrancy_probe" | tee "$HOME/probe-sha256.txt"

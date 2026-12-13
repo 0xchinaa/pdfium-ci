@@ -272,6 +272,32 @@ jobs:
             }
             FORM_OnAfterLoadPage(g_state.page0, g_state.form);
 
+            if (std::strcmp(mode, "focusdb") == 0) {
+              // Same hypothesis as focusd, but the pending change is made the way a
+              // keystroke makes it: focus the page-0 field and type into it, so the PWL
+              // edit window text differs from widget_->GetValue() and CommitData does not
+              // take the IsDataChanged early return.
+              g_state.page1 = FPDF_LoadPage(g_state.doc, 1);
+              if (!g_state.page1) {
+                std::fprintf(stderr, "[probe] page 1 did not load\n");
+                return 7;
+              }
+              FORM_OnAfterLoadPage(g_state.page1, g_state.form);
+              FPDF_BOOL focused = FORM_OnFocus(g_state.form, g_state.page0, 0, 150.0, 215.0);
+              std::fprintf(stderr, "[probe] focus page-0 widget: %d\n", (int)focused);
+              FORM_OnChar(g_state.form, g_state.page0, 'Z', 0);
+              g_state.trigger_index = 0;
+              g_state.victim = g_state.page1;
+              g_state.armed = true;
+              std::fprintf(stderr, "[probe] mode=focusdb, moving focus to page-1 widget\n");
+              FPDF_BOOL moved = FORM_OnFocus(g_state.form, g_state.page1, 0, 150.0, 215.0);
+              std::fprintf(stderr,
+                           "[probe] focus page-1 widget: %d, getpage_calls=%d unloads=%d\n",
+                           (int)moved, g_state.getpage_calls, g_state.unloads);
+              std::fprintf(stderr, "[probe] SURVIVED\n");
+              return 0;
+            }
+
             if (std::strcmp(mode, "focusd") == 0) {
               // Track D: hold page 1's view while a focus transition runs page 0's
               // Validate script, which reaches FFI_GetPage(0); the embedder unloads the
@@ -427,7 +453,7 @@ jobs:
           fi
           echo "harness validated: inert clean, hostile canary reproduced at $SRC_REV"
 
-      - name: Run the Track D input (focusd)
+      - name: Run the Track D inputs
         if: matrix.san == 'asan'
         run: |
           set -uo pipefail
@@ -462,18 +488,49 @@ jobs:
           MDAwMDgzMyAwMDAwMCBuIAowMDAwMDAwOTA5IDAwMDAwIG4gCjAwMDAwMDA5NzAgMDAwMDAgbiAK
           dHJhaWxlcgo8PCAvU2l6ZSAxMyAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKMTA0MQolJUVPRgo=
           F64
-          sha256sum "$HOME/focusd.pdf"
-          set +e
-          "$BIN" "$HOME/focusd.pdf" focusd > "$HOME/probe-focusd.log" 2>&1
-          echo "focusd exit: $?"
-          set -e
-          cat "$HOME/probe-focusd.log"
-          echo "--- focusd sanitizer report: ---"
-          if grep -qE 'AddressSanitizer|UndefinedBehaviorSanitizer|runtime error:' "$HOME/probe-focusd.log"; then
-            echo "REPORTED"
-          else
-            echo "none"
-          fi
+          base64 -d > "$HOME/focusd-b.pdf" <<'F65'
+          JVBERi0xLjcKJeLjz9MKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgL0Fj
+          cm9Gb3JtIDw8IC9GaWVsZHMgWzUgMCBSXSAvRFIgOSAwIFIgPj4gPj4KZW5kb2JqCjIgMCBvYmoK
+          PDwgL1R5cGUgL1BhZ2VzIC9Db3VudCAyIC9LaWRzIFszIDAgUiA0IDAgUl0gPj4KZW5kb2JqCjMg
+          MCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMzAw
+          XSAvQW5ub3RzIFs2IDAgUl0gPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVu
+          dCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMzAwXSAvQW5ub3RzIFs3IDAgUl0gPj4KZW5kb2Jq
+          CjUgMCBvYmoKPDwgL0ZUIC9UeCAvVCAoQSkgL0RBICgwIDAgMCByZyAvRjEgMTIgVGYpIC9LaWRz
+          IFs2IDAgUl0gL0FBIDw8IC9WIDExIDAgUiA+PiA+PgplbmRvYmoKNiAwIG9iago8PCAvVHlwZSAv
+          QW5ub3QgL1N1YnR5cGUgL1dpZGdldCAvUGFyZW50IDUgMCBSIC9QIDMgMCBSIC9SZWN0IFs1MCAy
+          MDAgMjUwIDIzMF0gPj4KZW5kb2JqCjcgMCBvYmoKPDwgL1R5cGUgL0Fubm90IC9TdWJ0eXBlIC9X
+          aWRnZXQgL1BhcmVudCAxMCAwIFIgL1AgNCAwIFIgL1JlY3QgWzUwIDIwMCAyNTAgMjMwXSA+Pgpl
+          bmRvYmoKOCAwIG9iago8PCAvUyAvSmF2YVNjcmlwdCAvSlMgKHRoaXMuZ2V0RmllbGQoIkEiKS5z
+          ZXRGb2N1cygpO3RoaXMuZ2V0RmllbGQoIkEiKS52YWx1ZT0iY2hhbmdlZCI7dGhpcy5nZXRGaWVs
+          ZCgiQiIpLnNldEZvY3VzKCk7KSA+PgplbmRvYmoKOSAwIG9iago8PCAvRm9udCA8PCAvRjEgMTIg
+          MCBSID4+ID4+CmVuZG9iagoxMCAwIG9iago8PCAvRlQgL1R4IC9UIChCKSAvREEgKDAgMCAwIHJn
+          IC9GMSAxMiBUZikgL0tpZHMgWzcgMCBSXSA+PgplbmRvYmoKMTEgMCBvYmoKPDwgL1MgL0phdmFT
+          Y3JpcHQgL0pTICh0aGlzLmdldEFubm90cygpOykgPj4KZW5kb2JqCjEyIDAgb2JqCjw8IC9UeXBl
+          IC9Gb250IC9TdWJ0eXBlIC9UeXBlMSAvQmFzZUZvbnQgL0hlbHZldGljYSA+PgplbmRvYmoKeHJl
+          ZgowIDEzCjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDAxNSAwMDAwMCBuIAowMDAwMDAwMTA2
+          IDAwMDAwIG4gCjAwMDAwMDAxNjkgMDAwMDAgbiAKMDAwMDAwMDI1NiAwMDAwMCBuIAowMDAwMDAw
+          MzQzIDAwMDAwIG4gCjAwMDAwMDA0MzggMDAwMDAgbiAKMDAwMDAwMDUzNSAwMDAwMCBuIAowMDAw
+          MDAwNjMzIDAwMDAwIG4gCjAwMDAwMDA3NzEgMDAwMDAgbiAKMDAwMDAwMDgxNSAwMDAwMCBuIAow
+          MDAwMDAwODkxIDAwMDAwIG4gCjAwMDAwMDA5NTIgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSAx
+          MyAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKMTAyMwolJUVPRgo=
+          F65
+          sha256sum "$HOME/focusd.pdf" "$HOME/focusd-b.pdf"
+          run_case() {
+            local name="$1"; local pdf="$2"; local mode="$3"
+            echo "=========== $name ($mode) ==========="
+            set +e
+            "$BIN" "$pdf" "$mode" > "$HOME/probe-$name.log" 2>&1
+            echo "exit: $?"
+            set -e
+            cat "$HOME/probe-$name.log"
+            if grep -qE 'AddressSanitizer|UndefinedBehaviorSanitizer|runtime error:' "$HOME/probe-$name.log"; then
+              echo "RESULT $name: SANITIZER REPORT"
+            else
+              echo "RESULT $name: clean"
+            fi
+          }
+          run_case focusd   "$HOME/focusd.pdf"   focusd
+          run_case focusd-b "$HOME/focusd-b.pdf" focusdb
 
       - name: Provenance gate negative tests
         run: |
@@ -522,7 +579,7 @@ jobs:
           REPO="$GITHUB_WORKSPACE/ci"
           DEST="$REPO/run-${{ github.run_id }}/${{ matrix.san }}"
           mkdir -p "$DEST"
-          for f in probe-inert.log probe-canary.log probe-focusd.log probe-sha256.txt \
+          for f in probe-inert.log probe-canary.log probe-focusd.log probe-focusd-b.log probe-sha256.txt \
                    build_probe.log VALIDATION_RESULTS.txt BINARY_HASHES.txt \
                    pdfium_head.txt args_${{ matrix.san }}.gn build_${{ matrix.san }}.log; do
             if [ -f "$HOME/$f" ]; then cp "$HOME/$f" "$DEST/" || true; fi
@@ -598,5 +655,6 @@ jobs:
             /home/runner/probe-inert.log
             /home/runner/probe-canary.log
             /home/runner/probe-focusd.log
+            /home/runner/probe-focusd-b.log
             /home/runner/probe-sha256.txt
             /home/runner/build_probe.log

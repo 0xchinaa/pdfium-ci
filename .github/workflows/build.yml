@@ -60,13 +60,15 @@ jobs:
         run: |
           set -euo pipefail
           ah=$(printf '%s' "$GN_ARGS" | sha256sum | cut -c1-16)
-          echo "key=pdfium-build-v2-${ImageOS:-linux}-${PDFIUM_REV}-${{ matrix.san }}-${ah}" >> "$GITHUB_OUTPUT"
+          echo "key=pdfium-build-v3-${ImageOS:-linux}-${PDFIUM_REV}-${{ matrix.san }}-${ah}" >> "$GITHUB_OUTPUT"
 
       - name: Restore a previous build
         id: brestore
         uses: actions/cache/restore@v4
         with:
-          path: /home/runner/src/pdfium/out/${{ matrix.san }}
+          path: |
+            /home/runner/src/pdfium/out/${{ matrix.san }}
+            /home/runner/.cache/siso
           key: ${{ steps.bkey.outputs.key }}
 
       - name: gn gen
@@ -127,6 +129,7 @@ jobs:
 
           #include "core/fxcrt/compiler_specific.h"
           #include "testing/v8_initializer.h"
+          #include "v8/include/v8-platform.h"
           #include <string>
           #include <vector>
 
@@ -425,7 +428,9 @@ jobs:
         if: steps.brestore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: /home/runner/src/pdfium/out/${{ matrix.san }}
+          path: |
+            /home/runner/src/pdfium/out/${{ matrix.san }}
+            /home/runner/.cache/siso
           key: ${{ steps.bkey.outputs.key }}
 
       - name: Run the probe with a provenance gate

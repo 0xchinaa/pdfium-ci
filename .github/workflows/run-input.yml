@@ -25,7 +25,7 @@ on:
         default: ''
 
 env:
-  PDFIUM_REV: 0e1e2a6f7b72d979f6771d922c61c3c52323632a
+  PDFIUM_REV: d58b0bd23f85b20f603d16effe387ac4bfaedab3
   GN_ARGS: is_debug=false is_asan=true dcheck_always_on=true pdf_enable_v8=true pdf_enable_xfa=true pdf_use_skia=true pdf_use_partition_alloc=true
   CACHE_VERSION: v1
 

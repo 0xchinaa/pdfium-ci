@@ -364,6 +364,10 @@ jobs:
               "reentrancy_probe.cc",
             ]
             deps = [ "//:pdfium" ]
+            cflags = [
+              "-Wno-unsafe-buffer-usage",
+              "-Wno-unsafe-buffer-usage-in-libc-call",
+            ]
           }
           GN
           tail -n 10 testing/pdfium_test/BUILD.gn
@@ -384,9 +388,8 @@ jobs:
         run: |
           set -euo pipefail
           cd "$HOME/src/pdfium"
-          echo "before:"; du -sh "out/${{ matrix.san }}"
-          find "out/${{ matrix.san }}" -type f -name '*.d' -delete
-          echo "after:"; du -sh "out/${{ matrix.san }}"
+          du -sh "out/${{ matrix.san }}"
+          echo "keeping .d files: deleting them defeats the incremental build the cache exists for"
 
       - name: Save build cache
         if: steps.brestore.outputs.cache-hit != 'true'
@@ -577,7 +580,7 @@ jobs:
         if: always()
         run: |
           set -uo pipefail
-          BRANCH="ci-output-${{ github.run_id }}"
+          BRANCH="ci-output-${{ github.run_id }}-${{ matrix.san }}"
           REPO="$GITHUB_WORKSPACE/ci"
           DEST="$REPO/run-${{ github.run_id }}/${{ matrix.san }}"
           mkdir -p "$DEST"

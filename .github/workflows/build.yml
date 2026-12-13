@@ -14,6 +14,8 @@ jobs:
     name: pdfium-${{ matrix.san }}
     runs-on: ubuntu-22.04
     timeout-minutes: 350
+    env:
+      GN_ARGS: ${{ matrix.sanargs }}
     strategy:
       fail-fast: false
       matrix:

@@ -81,6 +81,7 @@ jobs:
           cp "out/${{ matrix.san }}/args.gn" "$HOME/args_${{ matrix.san }}.gn"
 
       - name: Build pdfium_test
+        id: bbuild
         if: steps.brestore.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
@@ -88,6 +89,23 @@ jobs:
           cd "$HOME/src/pdfium"
           autoninja -C "out/${{ matrix.san }}" pdfium_test 2>&1 | tee "$HOME/build_${{ matrix.san }}.log"
           df -h
+
+      - name: Save the build for the next run
+        if: always() && steps.brestore.outputs.cache-hit != 'true' && steps.bbuild.outcome == 'success'
+        run: |
+          set -euo pipefail
+          cd "$HOME/src/pdfium"
+          du -sh "out/${{ matrix.san }}"
+          echo "keeping .d files: deleting them defeats the incremental build the cache exists for"
+
+      - name: Save build cache
+        if: always() && steps.brestore.outputs.cache-hit != 'true' && steps.bbuild.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /home/runner/src/pdfium/out/${{ matrix.san }}
+            /home/runner/.cache/siso
+          key: ${{ steps.bkey.outputs.key }}
 
       - name: Write probe sources and provenance
         if: matrix.san == 'asan'
@@ -130,6 +148,7 @@ jobs:
           #include "core/fxcrt/compiler_specific.h"
           #include "testing/v8_initializer.h"
           #include "v8/include/v8-initialization.h"
+          #include "v8/include/v8-snapshot.h"
           #include "v8/include/v8-platform.h"
           #include <string>
           #include <vector>
@@ -427,23 +446,6 @@ jobs:
           autoninja -C "out/${{ matrix.san }}" reentrancy_probe 2>&1 | tee "$HOME/build_probe.log"
           ls -la "out/${{ matrix.san }}/reentrancy_probe"
           sha256sum "out/${{ matrix.san }}/reentrancy_probe" | tee "$HOME/probe-sha256.txt"
-
-      - name: Save the build for the next run
-        if: steps.brestore.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          cd "$HOME/src/pdfium"
-          du -sh "out/${{ matrix.san }}"
-          echo "keeping .d files: deleting them defeats the incremental build the cache exists for"
-
-      - name: Save build cache
-        if: steps.brestore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            /home/runner/src/pdfium/out/${{ matrix.san }}
-            /home/runner/.cache/siso
-          key: ${{ steps.bkey.outputs.key }}
 
       - name: Run the probe with a provenance gate
         if: matrix.san == 'asan'

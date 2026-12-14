@@ -454,6 +454,7 @@ jobs:
       - name: Run the probe with a provenance gate
         if: matrix.san == 'asan'
         run: |
+          set +e  # the probe is expected to abort under ASAN; a non-zero exit is a result
           set -uo pipefail
           cd "$HOME/src/pdfium"
           BIN="$PWD/out/${{ matrix.san }}/reentrancy_probe"
@@ -515,6 +516,7 @@ jobs:
       - name: Run the Track D inputs
         if: matrix.san == 'asan'
         run: |
+          set +e  # the probe is expected to abort under ASAN; a non-zero exit is a result
           set -uo pipefail
           cd "$HOME/src/pdfium"
           BIN="$PWD/out/${{ matrix.san }}/reentrancy_probe"

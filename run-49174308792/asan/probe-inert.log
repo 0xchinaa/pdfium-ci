@@ -1,0 +1,6 @@
+[probe] page0 annots=1 widget=found
+[probe] mode=inert, calling FORM_SetTextDirection
+[probe] FFI_GetPage(index=1) armed=0
+[probe] FFI_GetPage(index=1) armed=0
+[probe] FORM_SetTextDirection returned 1, getpage_calls=2 unloads=0
+[probe] SURVIVED

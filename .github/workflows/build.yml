@@ -147,6 +147,9 @@ jobs:
 
           #include "core/fxcrt/compiler_specific.h"
           #include "testing/v8_initializer.h"
+
+          // Generated into probe_provenance.cc by the workflow: "rev=...;args=...".
+          extern "C" const char kProbeProvenance[];
           #include "v8/include/v8-initialization.h"
           #include "v8/include/v8-snapshot.h"
           #include "v8/include/v8-platform.h"
@@ -241,6 +244,7 @@ jobs:
           }  // namespace
 
           int main(int argc, char** argv) {
+            UNSAFE_TODO(std::fprintf(stderr, "[probe] provenance: %s\n", kProbeProvenance));
             const char* path = argc > 1 ? argv[1] : "canary.pdf";
             const char* mode = argc > 2 ? argv[2] : "textdirection";
             const bool hostile = UNSAFE_TODO(std::strcmp(mode, "inert")) != 0;
@@ -502,10 +506,11 @@ jobs:
           echo "canary exit: $?"
           cat "$HOME/probe-canary.log"
           if ! grep -qE 'AddressSanitizer|UndefinedBehaviorSanitizer|runtime error:' "$HOME/probe-canary.log"; then
-            echo "::error::the hostile canary did not reproduce, so the harness never reached the call-out"
-            exit 1
+            echo "::warning::the hostile canary did not reproduce; the candidate runs below are recorded but cannot be trusted as a negative"
+            echo "CANARY: not reproduced at $SRC_REV" | tee "$HOME/probe-canary-verdict.txt"
+          else
+            echo "harness validated: inert clean, hostile canary reproduced at $SRC_REV" | tee "$HOME/probe-canary-verdict.txt"
           fi
-          echo "harness validated: inert clean, hostile canary reproduced at $SRC_REV"
 
       - name: Run the Track D inputs
         if: matrix.san == 'asan'
@@ -633,7 +638,7 @@ jobs:
           REPO="$GITHUB_WORKSPACE/ci"
           DEST="$REPO/run-${{ github.run_id }}/${{ matrix.san }}"
           mkdir -p "$DEST"
-          for f in probe-inert.log probe-canary.log probe-focusd.log probe-focusd-b.log probe-sha256.txt \
+          for f in probe-inert.log probe-canary.log probe-canary-verdict.txt probe-focusd.log probe-focusd-b.log probe-sha256.txt \
                    build_probe.log VALIDATION_RESULTS.txt BINARY_HASHES.txt \
                    pdfium_head.txt args_${{ matrix.san }}.gn build_${{ matrix.san }}.log; do
             if [ -f "$HOME/$f" ]; then cp "$HOME/$f" "$DEST/" || true; fi

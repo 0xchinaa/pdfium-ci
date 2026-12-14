@@ -1,0 +1,9 @@
+[probe] provenance: rev=d58b0bd23f85b20f603d16effe387ac4bfaedab3;args=ff8e6d629eb09069;clang=Ubuntu clang version 14.0.0-1ubuntu1.1;san=asan;built=2026-12-14T04:41:04Z
+[probe] mode=focusd, running document actions
+[probe] FFI_GetPage(index=0) armed=1
+[probe] unload the victim page from inside FFI_GetPage(index=0) (the hostile embedder)
+[probe] FFI_GetPage(index=1) armed=1
+[probe] FFI_GetPage(index=1) armed=1
+[probe] FFI_GetPage(index=1) armed=1
+[probe] document actions returned, getpage_calls=4 unloads=1
+[probe] SURVIVED

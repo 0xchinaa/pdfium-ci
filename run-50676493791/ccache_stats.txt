@@ -1,0 +1,13 @@
+Summary:
+  Hits:                0 /  5220 (0.00 %)
+    Direct:            0 /  5220 (0.00 %)
+    Preprocessed:      0 /  5220 (0.00 %)
+  Misses:           5220
+    Direct:         5220
+    Preprocessed:   5220
+Primary storage:
+  Hits:                0 / 10440 (0.00 %)
+  Misses:          10440
+  Cache size (GB):  0.59 /  5.00 (11.71 %)
+
+Use the -v/--verbose option for more details.

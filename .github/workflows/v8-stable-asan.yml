@@ -1,0 +1,271 @@
+name: v8-stable-asan
+
+on:
+  workflow_dispatch:
+    inputs:
+      note:
+        description: 'free-text label recorded in run metadata'
+        required: false
+        default: 'pinned build'
+
+env:
+  # Pin chain (recorded, not assumed):
+  #   Chrome Stable 159.0.8154.112 (linux) / .112-.113 (win/mac), rolled out 2026-12-17
+  #     -> chromium/src DEPS at refs/tags/159.0.8154.112: v8_revision
+  #     -> include/v8-version.h at that revision: 15.9.128.73
+  V8_REV: ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
+  V8_VERSION: 15.9.128.73
+  CHROME_STABLE: 159.0.8154.112
+  GN_ARGS: 'is_debug=false is_asan=true symbol_level=1 target_cpu="x64" v8_enable_backtrace=true dcheck_always_on=false v8_enable_sandbox=true v8_enable_pointer_compression=true is_component_build=false use_thin_lto=false cc_wrapper="ccache"'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: d8-asan
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+          free -h
+          nproc
+
+      - name: ccache setup
+        run: |
+          command -v ccache >/dev/null 2>&1 || sudo apt-get install -y ccache
+          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          ccache --max-size=4G || true
+          ccache --version | head -1
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-v8-asan-${{ env.V8_REV }}-v1
+
+      - name: Checkout V8 at the pinned revision
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          export PATH="$HOME/depot_tools:$PATH"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/v8" && cd "$HOME/v8"
+          fetch v8
+          cd v8
+          git checkout -q "$V8_REV"
+          gclient sync -D --no-history -j 4
+          git checkout -q "$V8_REV"
+          HEAD=$(git rev-parse HEAD)
+          [ "$HEAD" = "$V8_REV" ] || { echo "::error::checked out $HEAD but the pin is $V8_REV"; exit 1; }
+          {
+            echo "pin_gate=OK"
+            echo "v8_rev=$HEAD"
+            echo "v8_subject=$(git show -s --format=%s HEAD)"
+            echo "v8_commit_date=$(git show -s --format=%cI HEAD)"
+            echo "chrome_stable=$CHROME_STABLE"
+            echo "expected_v8_version=$V8_VERSION"
+          } | tee "$HOME/pin_gate.txt"
+          grep -E 'V8_(MAJOR|MINOR|BUILD_NUMBER|PATCH_LEVEL)|V8_IS_CANDIDATE' include/v8-version.h | tee "$HOME/v8-version.h.txt"
+          VER=$(grep -E 'define V8_(MAJOR|MINOR|BUILD_NUMBER|PATCH_LEVEL)' include/v8-version.h | awk '{print $3}' | paste -sd.)
+          [ "$VER" = "$V8_VERSION" ] || { echo "::error::version header says $VER but the pin chain says $V8_VERSION"; exit 1; }
+          echo "version_gate=OK ($VER)" | tee -a "$HOME/pin_gate.txt"
+          df -h
+
+      - name: Embed pin provenance in d8
+        env:
+          PATCH_REV: ${{ env.V8_REV }}
+          PATCH_VER: ${{ env.V8_VERSION }}
+        run: |
+          set -euo pipefail
+          cd "$HOME/v8/v8"
+          export PATCH_ARGH=$(printf '%s' "$GN_ARGS" | sha256sum | cut -c1-16)
+          echo "args_hash=$PATCH_ARGH" | tee "$HOME/provenance_patch.txt"
+          python3 - <<'PY' 2>&1 | tee -a "$HOME/provenance_patch.txt"
+          import os, re
+          rev = os.environ["PATCH_REV"]; ver = os.environ["PATCH_VER"]
+          argsh = os.environ["PATCH_ARGH"]
+          p = "src/d8/d8.cc"
+          s = open(p).read()
+          prov = "rev=%s;args=%s;san=asan;v8=%s" % (rev, argsh, ver)
+          m = re.search(r'^int main\(int argc, char\* argv\[\]\)[^\n]*$', s, re.M)
+          assert m, "could not find the d8 main() line; refusing to patch blindly"
+          old = m.group(0)
+          assert "kPinProvenance" not in s, "already patched"
+          new = (
+            '#include <stdio.h>\n'
+            'namespace { const char kPinProvenance[] = "%s"; }\n' % prov +
+            'int main(int argc, char* argv[]) {\n'
+            '  fprintf(stderr, "[pin] provenance: %s\\n", kPinProvenance);\n'
+            '  fflush(stderr);\n'
+            '  return v8::Shell::Main(argc, argv);\n'
+            '}\n'
+          )
+          s = s[:m.start()] + new + s[m.end():]
+          open(p, "w").write(s)
+          print("patched src/d8/d8.cc with: " + prov)
+          PY
+          grep -n 'kPinProvenance' src/d8/d8.cc | head -5
+
+      - name: gn gen
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/v8/v8"
+          gn gen out/x64.asan --args="$GN_ARGS"
+          cp out/x64.asan/args.gn "$HOME/args_d8.gn"
+          cat "$HOME/args_d8.gn"
+
+      - name: Build d8
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/v8/v8"
+          autoninja -C out/x64.asan d8 2>&1 | tee "$HOME/build_d8.log"
+          df -h
+          ccache -s | tee "$HOME/ccache_stats.txt" || true
+
+      - name: Validate binary and provenance
+        run: |
+          set -uo pipefail
+          cd "$HOME/v8/v8"
+          BIN=out/x64.asan/d8
+          ls -la "$BIN"
+          sha256sum "$BIN" | tee "$HOME/BINARY_HASHES.txt"
+          ASAN_SYMS=$(nm "$BIN" 2>/dev/null | grep -c '__asan' || true)
+          echo "asan_symbols=$ASAN_SYMS" | tee "$HOME/VALIDATION_RESULTS.txt"
+          if [ "${ASAN_SYMS:-0}" -lt 1 ]; then echo "::error::no __asan symbols: the binary is not instrumented, so any negative result is meaningless"; exit 1; fi
+          "$BIN" --version 2>&1 | tee -a "$HOME/VALIDATION_RESULTS.txt"
+          printf 'print(1+1);\nprint([1,2,3].map(x=>x*2).join(","));\n' > "$HOME/smoke.js"
+          ASAN_OPTIONS=symbolize=1:detect_leaks=0 "$BIN" "$HOME/smoke.js" > "$HOME/smoke.log" 2>&1
+          echo "smoke_exit=$?" | tee -a "$HOME/VALIDATION_RESULTS.txt"
+          cat "$HOME/smoke.log" | tee -a "$HOME/VALIDATION_RESULTS.txt"
+
+          cat > "$HOME/verify_provenance.sh" <<'VP'
+          #!/bin/sh
+          # usage: verify_provenance.sh "<prov>" <expected_rev> <expected_args_hash> <expected_san>
+          prov="$1"; erev="$2"; eargs="$3"; esan="$4"
+          [ -n "$prov" ] || { echo "REJECT: empty provenance record"; exit 1; }
+          rev=$(printf '%s' "$prov" | sed -n 's/.*rev=\([0-9a-f][0-9a-f]*\).*/\1/p')
+          args=$(printf '%s' "$prov" | sed -n 's/.*args=\([0-9a-zA-Z][0-9a-zA-Z]*\).*/\1/p')
+          san=$(printf '%s' "$prov" | sed -n 's/.*san=\([a-z][a-z]*\).*/\1/p')
+          [ -n "$rev" ]  || { echo "REJECT: no rev field in provenance"; exit 1; }
+          [ -n "$args" ] || { echo "REJECT: no args field in provenance"; exit 1; }
+          [ -n "$san" ]  || { echo "REJECT: no san field in provenance"; exit 1; }
+          [ "$rev" = "$erev" ]   || { echo "REJECT: rev $rev does not match expected $erev"; exit 1; }
+          [ "$args" = "$eargs" ] || { echo "REJECT: args $args does not match expected $eargs"; exit 1; }
+          [ "$san" = "$esan" ]   || { echo "REJECT: san $san does not match expected $esan"; exit 1; }
+          echo "ACCEPT: rev=$rev args=$args san=$san"
+          exit 0
+          VP
+          chmod +x "$HOME/verify_provenance.sh"
+
+          SRC_REV=$(git rev-parse HEAD)
+          ARGSH=$(printf '%s' "$GN_ARGS" | sha256sum | cut -c1-16)
+          PROV=$(grep -o '\[pin\] provenance: [^ ]*' "$HOME/smoke.log" | head -1 | sed 's/.*provenance: //')
+          echo "binary_provenance=$PROV" | tee -a "$HOME/VALIDATION_RESULTS.txt"
+          echo "source_rev=$SRC_REV args_hash=$ARGSH" | tee -a "$HOME/VALIDATION_RESULTS.txt"
+          if ! sh "$HOME/verify_provenance.sh" "$PROV" "$SRC_REV" "$ARGSH" asan; then
+            echo "::error::PROVENANCE MISMATCH: refusing to run probes against this binary"; exit 1
+          fi
+          if grep -qE 'AddressSanitizer|runtime error:' "$HOME/smoke.log"; then
+            echo "::error::the smoke run reported: the harness itself is unsound"; exit 1
+          fi
+          echo "provenance_gate=PASS (binary and source are the same revision)" | tee -a "$HOME/VALIDATION_RESULTS.txt"
+
+      - name: Provenance gate negative tests
+        run: |
+          set -uo pipefail
+          cd "$HOME/v8/v8"
+          REV=$(git rev-parse HEAD)
+          OLDREV=$(printf '%s' "$REV" | tr '0123456789abcdef' 'abcdef0123456789')
+          ARGS=deadbeefdeadbeef
+          FAIL=0
+          run_case() {
+            name="$1"; prov="$2"; want="$3"
+            if sh "$HOME/verify_provenance.sh" "$prov" "$REV" "$ARGS" asan > "$HOME/neg-$name.log" 2>&1; then got=accept; else got=reject; fi
+            printf '%-18s want=%-6s got=%-6s %s\n' "$name" "$want" "$got" "$(cat "$HOME/neg-$name.log")"
+            if [ "$got" != "$want" ]; then echo "::error::negative test '$name' did not behave as required"; FAIL=1; fi
+          }
+          run_case matching-record  "rev=$REV;args=$ARGS;san=asan;v8=x" accept
+          run_case older-revision   "rev=$OLDREV;args=$ARGS;san=asan;v8=x" reject
+          run_case other-commit     "rev=1111111111111111111111111111111111111111;args=$ARGS;san=asan;v8=x" reject
+          run_case wrong-sanitizer  "rev=$REV;args=$ARGS;san=ubsan;v8=x" reject
+          run_case empty-record     "" reject
+          run_case args-mismatch    "rev=$REV;args=cafebabecafebabe;san=asan;v8=x" reject
+          if [ "$FAIL" -ne 0 ]; then exit 1; fi
+          echo "provenance gate negative tests: all six behaved as required" | tee "$HOME/neg-verdict.txt"
+
+      - name: Run probes
+        run: |
+          set -uo pipefail
+          cd "$HOME/v8/v8"
+          BIN=out/x64.asan/d8
+          mkdir -p "$HOME/results"
+          : > "$HOME/results/RESULTS.txt"
+          shopt -s nullglob
+          n=0
+          for f in "$GITHUB_WORKSPACE"/v8probes/*.js; do
+            n=$((n+1))
+            name=$(basename "$f")
+            log="$HOME/results/$name.log"
+            ASAN_OPTIONS=symbolize=1:detect_leaks=0:abort_on_error=0 \
+              timeout -s KILL 180 "$BIN" --allow-natives-syntax --expose-gc --stack-size=2000 "$f" > "$log" 2>&1
+            code=$?
+            verdict=pass
+            if grep -q 'AddressSanitizer' "$log"; then verdict=asan; fi
+            if [ "$code" -ne 0 ] && [ "$verdict" = pass ]; then verdict=no-crash-nonzero; fi
+            printf '%-44s exit=%-5s verdict=%s\n' "$name" "$code" "$verdict" | tee -a "$HOME/results/RESULTS.txt"
+          done
+          echo "probe_files=$n" | tee -a "$HOME/results/RESULTS.txt"
+
+      - name: Publish results to a branch
+        if: always()
+        run: |
+          set -uo pipefail
+          BRANCH="ci-output-${{ github.run_id }}-asan"
+          DEST="$HOME/pub/run-${{ github.run_id }}"
+          mkdir -p "$DEST"
+          for f in pin_gate.txt v8-version.h.txt args_d8.gn build_d8.log BINARY_HASHES.txt VALIDATION_RESULTS.txt smoke.js smoke.log provenance_patch.txt ccache_stats.txt; do
+            if [ -f "$HOME/$f" ]; then cp "$HOME/$f" "$DEST/"; fi
+          done
+          if [ -d "$HOME/results" ]; then cp -r "$HOME/results" "$DEST/"; fi
+          for f in "$HOME"/neg-*.log; do if [ -f "$f" ]; then cp "$f" "$DEST/"; fi; done
+          {
+            echo "run_id=${{ github.run_id }}"
+            echo "workflow_sha=${{ github.sha }}"
+            echo "note=${{ github.event.inputs.note }}"
+            echo "v8_rev=$V8_REV"
+            echo "v8_version=$V8_VERSION"
+            echo "chrome_stable=$CHROME_STABLE"
+            echo "gn_args=$GN_ARGS"
+            echo "runner=${{ runner.os }}"
+            echo "published_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > "$DEST/meta.txt"
+          ( cd "$DEST" && sha256sum $(find . -type f ! -name SHA256SUMS.txt) > SHA256SUMS.txt 2>/dev/null || true )
+          ls -la "$DEST"
+          cd "$HOME/pub"
+          git init -q
+          git config user.email "ci@v8-ci.local"
+          git config user.name "v8-ci"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git checkout -q -b "$BRANCH"
+          git add -A
+          git commit -q -m "ci output: run ${{ github.run_id }} asan" || echo "nothing to commit"
+          git push -q origin "HEAD:refs/heads/$BRANCH"
+          echo "published: branch $BRANCH, path run-${{ github.run_id }}/"
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: d8-asan-run-${{ github.run_id }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            /home/runner/pub/run-${{ github.run_id }}/

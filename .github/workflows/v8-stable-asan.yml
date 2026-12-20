@@ -240,7 +240,7 @@ jobs:
             n=$((n+1))
             name=$(basename "$f")
             log="$HOME/results/$name.log"
-            EXTRA=$(head -20 "$f" | grep -o 'Flags:.*' | head -1 | sed 's/Flags: *//' || true)
+            EXTRA=$(head -20 "$f" | grep -o '^// Flags:.*' | head -1 | sed 's|^// Flags: *||' || true)
             ASAN_OPTIONS=symbolize=1:detect_leaks=0:abort_on_error=0 \
               timeout -s KILL 180 "$BIN" --expose-gc --stack-size=2000 $EXTRA "$f" > "$log" 2>&1
             code=$?

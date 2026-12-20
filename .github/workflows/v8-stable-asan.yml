@@ -28,6 +28,9 @@ jobs:
     timeout-minutes: 350
 
     steps:
+      - name: Check out this repository (for v8probes/)
+        uses: actions/checkout@v4
+
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
@@ -224,6 +227,10 @@ jobs:
             printf '%-44s exit=%-5s verdict=%s flags=%s\n' "$name" "$code" "$verdict" "$EXTRA" | tee -a "$HOME/results/RESULTS.txt"
           done
           echo "probe_files=$n" | tee -a "$HOME/results/RESULTS.txt"
+          if [ "$n" -eq 0 ]; then
+            echo "::error::no probe files found under $GITHUB_WORKSPACE/v8probes; refusing to let an empty probe step look green"
+            exit 1
+          fi
 
       - name: Publish results to a branch
         if: always()

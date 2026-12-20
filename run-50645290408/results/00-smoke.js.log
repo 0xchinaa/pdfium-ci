@@ -1,0 +1,20 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+Error: Function 0x7a980101dead <JSFunction sum (sfi = 0x7a980101dd69)> should be prepared for optimization with %PrepareFunctionForOptimization before  %OptimizeFunctionOnNextCall / %OptimizeMaglevOnNextCall
+
+#
+# Fatal error
+# Check failed: CheckMarkedForManualOptimization(isolate, *function).
+#
+#
+#
+#FailureMessage Object: 0x7be0f4569460
+==== C stack trace ===============================
+
+    out/x64.asan/d8(___interceptor_backtrace+0x4a) [0x559b298d2dea]
+    out/x64.asan/d8(v8::base::debug::StackTrace::StackTrace()+0x34) [0x559b2f890c64]
+    out/x64.asan/d8(+0x87c7ecb) [0x559b2f88eecb]
+    out/x64.asan/d8(V8_Fatal(char const*, ...)+0x285) [0x559b2f868f05]
+    out/x64.asan/d8(+0x40538da) [0x559b2b11a8da]
+    out/x64.asan/d8(v8::internal::Runtime_OptimizeFunctionOnNextCall(int, unsigned long*, v8::internal::Isolate*)+0xc7) [0x559b2b0f7de7]
+    out/x64.asan/d8(+0x85bbff6) [0x559b2f682ff6]

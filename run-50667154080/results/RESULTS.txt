@@ -1,0 +1,5 @@
+00-smoke.js                                  exit=0     verdict=pass flags=--allow-natives-syntax
+10-canary-592586831.js                       exit=139   verdict=no-crash-nonzero flags=--allow-natives-syntax
+20-canary-595127904.js                       exit=0     verdict=pass flags=--allow-natives-syntax --turbolev
+21-canary-595127904-maglev.js                exit=0     verdict=pass flags=--allow-natives-syntax
+probe_files=4

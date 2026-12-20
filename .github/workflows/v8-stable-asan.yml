@@ -13,9 +13,16 @@ env:
   #   Chrome Stable 159.0.8154.112 (linux) / .112-.113 (win/mac), rolled out 2026-12-17
   #     -> chromium/src DEPS at refs/tags/159.0.8154.112: v8_revision
   #     -> include/v8-version.h at that revision: 15.9.128.73
-  V8_REV: ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
-  V8_VERSION: 15.9.128.73
+  # Primary pin = the V8 shipped in current Chrome Stable.
+  # Secondary pin = branch-heads/16.1 head. Every probe runs on both builds so a
+  # verdict names both revisions it was tested on:
+  #   crash at the primary only -> already fixed upstream (canary)
+  #   crash at both             -> unknown to Google, candidate
+  PRIMARY_REV: ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
+  PRIMARY_VERSION: 15.9.128.73
   CHROME_STABLE: 159.0.8154.112
+  SECONDARY_REV: ad0155d108f066b65cc1a87105f33f7c9e10adc0
+  SECONDARY_VERSION: 16.1.169.4
   GN_ARGS: 'is_debug=false is_asan=true symbol_level=1 target_cpu="x64" v8_enable_backtrace=true dcheck_always_on=false v8_enable_sandbox=true v8_enable_pointer_compression=true is_component_build=false use_thin_lto=false cc_wrapper="ccache"'
 
 permissions:
@@ -23,9 +30,22 @@ permissions:
 
 jobs:
   build:
-    name: d8-asan
+    name: d8-asan-${{ matrix.name }}
     runs-on: ubuntu-22.04
     timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: stable159
+            rev: ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
+            version: 15.9.128.73
+          - name: v8-16.1
+            rev: ad0155d108f066b65cc1a87105f33f7c9e10adc0
+            version: 16.1.169.4
+    env:
+      V8_REV: ${{ matrix.rev }}
+      V8_VERSION: ${{ matrix.version }}
 
     steps:
       - name: Check out this repository (for v8probes/)
@@ -248,7 +268,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
-          BRANCH="ci-output-${{ github.run_id }}-asan"
+          BRANCH="ci-output-${{ github.run_id }}-${{ matrix.name }}"
           DEST="$HOME/pub/run-${{ github.run_id }}"
           mkdir -p "$DEST"
           for f in pin_gate.txt v8-version.h.txt args_d8.gn build_d8.log BINARY_HASHES.txt VALIDATION_RESULTS.txt smoke.js smoke.log provenance_patch.txt ccache_stats.txt; do
@@ -260,8 +280,13 @@ jobs:
             echo "run_id=${{ github.run_id }}"
             echo "workflow_sha=${{ github.sha }}"
             echo "note=${{ github.event.inputs.note }}"
-            echo "v8_rev=$V8_REV"
-            echo "v8_version=$V8_VERSION"
+            echo "tested_rev=${{ matrix.rev }}"
+            echo "tested_version=${{ matrix.version }}"
+            echo "tested_label=${{ matrix.name }}"
+            echo "primary_rev=$PRIMARY_REV"
+            echo "primary_version=$PRIMARY_VERSION"
+            echo "secondary_rev=$SECONDARY_REV"
+            echo "secondary_version=$SECONDARY_VERSION"
             echo "chrome_stable=$CHROME_STABLE"
             echo "gn_args=$GN_ARGS"
             echo "runner=${{ runner.os }}"
@@ -284,7 +309,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: d8-asan-run-${{ github.run_id }}
+          name: d8-asan-${{ matrix.name }}-run-${{ github.run_id }}
           if-no-files-found: warn
           retention-days: 14
           path: |

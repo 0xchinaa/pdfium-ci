@@ -47,7 +47,7 @@ jobs:
           ccache --version | head -1
 
       - name: Restore ccache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.ccache
           key: ccache-v8-asan-${{ env.V8_REV }}-v1
@@ -206,6 +206,9 @@ jobs:
 
       - name: Run probes
         run: |
+          # GitHub runs this with `bash -e`; a probe that crashes (nonzero exit)
+          # must not abort the loop, so -e is turned off here on purpose.
+          set +e
           set -uo pipefail
           cd "$HOME/v8/v8"
           BIN=out/x64.asan/d8
@@ -219,7 +222,7 @@ jobs:
             log="$HOME/results/$name.log"
             EXTRA=$(head -20 "$f" | grep -o 'Flags:.*' | head -1 | sed 's/Flags: *//' || true)
             ASAN_OPTIONS=symbolize=1:detect_leaks=0:abort_on_error=0 \
-              timeout -s KILL 180 "$BIN" --allow-natives-syntax --expose-gc --stack-size=2000 $EXTRA "$f" > "$log" 2>&1
+              timeout -s KILL 180 "$BIN" --expose-gc --stack-size=2000 $EXTRA "$f" > "$log" 2>&1
             code=$?
             verdict=pass
             if grep -q 'AddressSanitizer' "$log"; then verdict=asan; fi
@@ -231,6 +234,13 @@ jobs:
             echo "::error::no probe files found under $GITHUB_WORKSPACE/v8probes; refusing to let an empty probe step look green"
             exit 1
           fi
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ccache
+          key: ccache-v8-asan-${{ env.V8_REV }}-v1
 
       - name: Publish results to a branch
         if: always()

@@ -214,13 +214,14 @@ jobs:
             n=$((n+1))
             name=$(basename "$f")
             log="$HOME/results/$name.log"
+            EXTRA=$(head -6 "$f" | grep -o 'Flags:.*' | head -1 | sed 's/Flags: *//' || true)
             ASAN_OPTIONS=symbolize=1:detect_leaks=0:abort_on_error=0 \
-              timeout -s KILL 180 "$BIN" --allow-natives-syntax --expose-gc --stack-size=2000 "$f" > "$log" 2>&1
+              timeout -s KILL 180 "$BIN" --allow-natives-syntax --expose-gc --stack-size=2000 $EXTRA "$f" > "$log" 2>&1
             code=$?
             verdict=pass
             if grep -q 'AddressSanitizer' "$log"; then verdict=asan; fi
             if [ "$code" -ne 0 ] && [ "$verdict" = pass ]; then verdict=no-crash-nonzero; fi
-            printf '%-44s exit=%-5s verdict=%s\n' "$name" "$code" "$verdict" | tee -a "$HOME/results/RESULTS.txt"
+            printf '%-44s exit=%-5s verdict=%s flags=%s\n' "$name" "$code" "$verdict" "$EXTRA" | tee -a "$HOME/results/RESULTS.txt"
           done
           echo "probe_files=$n" | tee -a "$HOME/results/RESULTS.txt"
 

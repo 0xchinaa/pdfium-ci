@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 env:
-  PDFIUM_REV: d58b0bd23f85b20f603d16effe387ac4bfaedab3
+  PDFIUM_REV: 0e1e2a6f7b72d979f6771d922c61c3c52323632a
 
 permissions:
   contents: write
@@ -60,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           ah=$(printf '%s' "$GN_ARGS" | sha256sum | cut -c1-16)
-          echo "key=pdfium-build-v3-${ImageOS:-linux}-${PDFIUM_REV}-${{ matrix.san }}-${ah}" >> "$GITHUB_OUTPUT"
+          echo "key=pdfium-build-v4-${ImageOS:-linux}-${PDFIUM_REV}-${{ matrix.san }}-${ah}" >> "$GITHUB_OUTPUT"
 
       - name: Restore a previous build
         id: brestore

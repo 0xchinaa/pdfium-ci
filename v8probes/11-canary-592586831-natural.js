@@ -1,9 +1,15 @@
 // 11-canary-592586831-natural.js
-// Reachability probe, no natives syntax: the same shape as 10-canary-592586831
+// Reachability probe, no flags at all: the same shape as 10-canary-592586831
 // (V8 bug 592586831 / 593323114, fixed upstream as 4dc213be / M160 7cd33f2b) but
 // driven only by ordinary warmup, so nothing here depends on a debug-only API.
 // If this reproduces at the Stable pin, the class is reachable from plain JS in a
 // configuration Chrome actually runs, which is the standard the line holds itself to.
+//
+// Sequence follows test/mjsunit/compiler/regress-592586831.js exactly: the last
+// f() call before the size() check is the one with hole=false, which leaves
+// channel.parcel undefined; nothing resets parcel in between. (An earlier version
+// of this probe reset parcel to the typed array and then expected undefined - that
+// was the probe's bug, not V8's, and it printed 2000/2000 false mismatches.)
 // No flags line on purpose: this probe must run in the default configuration.
 
 let ta = {};
@@ -79,19 +85,23 @@ async function run() {
     f(2147483647, false, channel, 0, false, true);
     channel.parcel = view;
   }
+
   let bad = 0;
   for (let i = 0; i < 2000; i++) {
+    // Upstream order: the observed value, then the f() call that leaves parcel
+    // undefined, then the size() read. No reset of parcel before the read.
     const observed = f(2147483647, false, channel, 0, false, true);
-    channel.parcel = view;
     if (observed !== 2147483646) {
       bad++;
       if (bad === 1) print("natural: observed=" + observed + " expected=2147483646");
     }
+    f(0x7f000000, false, channel, 0, false);
     const sz = size(channel);
     if (sz !== undefined) {
       bad++;
       if (bad === 1) print("natural: size=" + sz + " expected=undefined");
     }
+    channel.parcel = view;
   }
   if (bad) print("NATURAL-MISCOMPILE count=" + bad);
   print("natural: done bad=" + bad);

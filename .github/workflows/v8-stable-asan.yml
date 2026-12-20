@@ -227,6 +227,8 @@ jobs:
 
       - name: Publish results to a branch
         if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -uo pipefail
           BRANCH="ci-output-${{ github.run_id }}-asan"

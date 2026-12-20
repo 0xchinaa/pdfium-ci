@@ -246,6 +246,9 @@ jobs:
             code=$?
             verdict=pass
             if grep -q 'AddressSanitizer' "$log"; then verdict=asan; fi
+            # A probe that reports a wrong value must never be labelled pass:
+            # the exit code is 0 in that case, so the probe's own marker decides.
+            if grep -qE '^(CANARY-|NATURAL-MISCOMPILE)' "$log"; then verdict=mismatch; fi
             if [ "$code" -ne 0 ] && [ "$verdict" = pass ]; then verdict=no-crash-nonzero; fi
             printf '%-44s exit=%-5s verdict=%s flags=%s\n' "$name" "$code" "$verdict" "$EXTRA" | tee -a "$HOME/results/RESULTS.txt"
           done

@@ -63,8 +63,16 @@ jobs:
         run: |
           command -v ccache >/dev/null 2>&1 || sudo apt-get install -y ccache
           echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          # V8's clang is re-downloaded into a fresh checkout on every run, so its
+          # mtime changes every time. With the default compiler_check=mtime every
+          # compilation misses and the restored cache is useless. Hash the compiler
+          # content instead, and keep the CWD out of the hash.
+          echo "CCACHE_COMPILERCHECK=content" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=true" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
           ccache --max-size=4G || true
           ccache --version | head -1
+          ccache -p | grep -E 'compiler_check|hash_dir|sloppiness' || true
 
       - name: Restore ccache
         uses: actions/cache/restore@v4

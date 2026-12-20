@@ -1,0 +1,7 @@
+[probe] provenance: rev=0e1e2a6f7b72d979f6771d922c61c3c52323632a;args=ff8e6d629eb09069;clang=Ubuntu clang version 14.0.0-1ubuntu1.1;san=asan;built=2026-12-20T12:03:33Z
+[probe] page0 annots=1 widget=found
+[probe] mode=inert, calling FORM_SetTextDirection
+[probe] FFI_GetPage(index=1) armed=0
+[probe] FFI_GetPage(index=1) armed=0
+[probe] FORM_SetTextDirection returned 1, getpage_calls=2 unloads=0
+[probe] SURVIVED

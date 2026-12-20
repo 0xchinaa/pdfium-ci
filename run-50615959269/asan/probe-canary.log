@@ -1,0 +1,73 @@
+[probe] provenance: rev=0e1e2a6f7b72d979f6771d922c61c3c52323632a;args=ff8e6d629eb09069;clang=Ubuntu clang version 14.0.0-1ubuntu1.1;san=asan;built=2026-12-20T12:03:33Z
+[probe] page0 annots=1 widget=found
+[probe] mode=textdirection, calling FORM_SetTextDirection
+[probe] FFI_GetPage(index=1) armed=1
+[probe] unload the victim page from inside FFI_GetPage(index=1) (the hostile embedder)
+[probe] FFI_GetPage(index=1) armed=1
+[probe] FFI_GetPage(index=0) armed=1
+[probe] FFI_GetPage(index=0) armed=1
+=================================================================
+==22469==ERROR: AddressSanitizer: heap-use-after-free on address 0x7c38311e1cd8 at pc 0x5582d8543886 bp 0x7fff83238f20 sp 0x7fff83238f18
+READ of size 8 at 0x7c38311e1cd8 thread T0
+    #0 0x5582d8543885 in CPDFSDK_BAAnnot::GetRect() const base/allocator/partition_allocator/src/partition_alloc/pointers/raw_ptr.h:1011:48
+    #1 0x5582d857700b in CFFL_InteractiveFormFiller::UpdateFormFieldTextDirection(CPDFSDK_Widget*, CFX_BidiResolver::ParagraphDirection) fpdfsdk/formfiller/cffl_interactiveformfiller.cpp:320:37
+    #2 0x5582d8568b70 in FORM_SetTextDirection fpdfsdk/fpdf_formfill.cpp:1019:16
+    #3 0x5582d7abadb4 in main testing/pdfium_test/reentrancy_probe.cc:279:7
+    #4 0x7fb832229d8f  (/lib/x86_64-linux-gnu/libc.so.6+0x29d8f) (BuildId: 7862ef0b2307b4405b1537ff82261f0cd997fcdb)
+
+0x7c38311e1cd8 is located 56 bytes inside of 88-byte region [0x7c38311e1ca0,0x7c38311e1cf8)
+freed by thread T0 here:
+    #0 0x5582d7ab9836 in operator delete(void*, unsigned long) (/home/runner/src/pdfium/out/asan/reentrancy_probe+0x2685836) (BuildId: d73e51292af4a511)
+    #1 0x5582d855aadf in CPDFSDK_PageView::~CPDFSDK_PageView() third_party/libc++/src/include/__memory/unique_ptr.h:74:5
+    #2 0x5582d8552373 in std::__Cr::__tree<std::__Cr::__value_type<IPDF_Page*, std::__Cr::unique_ptr<CPDFSDK_PageView, std::__Cr::default_delete<CPDFSDK_PageView>>>, std::__Cr::__map_value_compare<IPDF_Page*, std::__Cr::pair<IPDF_Page* const, std::__Cr::unique_ptr<CPDFSDK_PageView, std::__Cr::default_delete<CPDFSDK_PageView>>>, std::__Cr::less<IPDF_Page*>>, std::__Cr::allocator<std::__Cr::pair<IPDF_Page* const, std::__Cr::unique_ptr<CPDFSDK_PageView, std::__Cr::default_delete<CPDFSDK_PageView>>>>>::erase[abi:sqn240000](std::__Cr::__tree_const_iterator<std::__Cr::__value_type<IPDF_Page*, std::__Cr::unique_ptr<CPDFSDK_PageView, std::__Cr::default_delete<CPDFSDK_PageView>>>, std::__Cr::__tree_node<std::__Cr::__value_type<IPDF_Page*, std::__Cr::unique_ptr<CPDFSDK_PageView, std::__Cr::default_delete<CPDFSDK_PageView>>>, void*>*, long>) third_party/libc++/src/include/__memory/unique_ptr.h:74:5
+    #3 0x5582d7abb227 in (anonymous namespace)::HostileGetPage(_FPDF_FORMFILLINFO*, fpdf_document_t__*, int) testing/pdfium_test/reentrancy_probe.cc:71:5
+    #4 0x5582d854e28f in CPDFSDK_FormFillEnvironment::GetPageViewAtIndex(int) fpdfsdk/cpdfsdk_formfillenvironment.cpp:839:31
+    #5 0x5582d8554dd1 in CPDFSDK_InteractiveForm::GetWidget(CPDF_FormControl*) const fpdfsdk/cpdfsdk_interactiveform.cpp:147:31
+    #6 0x5582d8556bf0 in CPDFSDK_InteractiveForm::UpdateField(CPDF_FormField*) fpdfsdk/cpdfsdk_interactiveform.cpp:364:31
+    #7 0x5582d8576fed in CFFL_InteractiveFormFiller::UpdateFormFieldTextDirection(CPDFSDK_Widget*, CFX_BidiResolver::ParagraphDirection) fpdfsdk/formfiller/cffl_interactiveformfiller.cpp:318:13
+    #8 0x5582d8568b70 in FORM_SetTextDirection fpdfsdk/fpdf_formfill.cpp:1019:16
+    #9 0x5582d7abadb4 in main testing/pdfium_test/reentrancy_probe.cc:279:7
+    #10 0x7fb832229d8f  (/lib/x86_64-linux-gnu/libc.so.6+0x29d8f) (BuildId: 7862ef0b2307b4405b1537ff82261f0cd997fcdb)
+
+previously allocated by thread T0 here:
+    #0 0x5582d7ab8ba1 in operator new(unsigned long) (/home/runner/src/pdfium/out/asan/reentrancy_probe+0x2684ba1) (BuildId: d73e51292af4a511)
+    #1 0x5582d855b056 in CPDFSDK_PageView::NewAnnot(CPDF_Annot*) third_party/libc++/src/include/__memory/unique_ptr.h:708:26
+    #2 0x5582d855cc86 in CPDFSDK_PageView::LoadFXAnnots() fpdfsdk/cpdfsdk_pageview.cpp:605:45
+    #3 0x5582d8548d97 in CPDFSDK_FormFillEnvironment::GetOrCreatePageView(IPDF_Page*) fpdfsdk/cpdfsdk_formfillenvironment.cpp:745:14
+    #4 0x5582d85688c0 in FORM_OnAfterLoadPage fpdfsdk/fpdf_formfill.cpp:200:39
+    #5 0x5582d7aba8f7 in main testing/pdfium_test/reentrancy_probe.cc:203:3
+    #6 0x7fb832229d8f  (/lib/x86_64-linux-gnu/libc.so.6+0x29d8f) (BuildId: 7862ef0b2307b4405b1537ff82261f0cd997fcdb)
+
+SUMMARY: AddressSanitizer: heap-use-after-free base/allocator/partition_allocator/src/partition_alloc/pointers/raw_ptr.h:1011:48 in CPDFSDK_BAAnnot::GetRect() const
+Shadow bytes around the buggy address:
+  0x7c38311e1a00: fa fa fa fa fd fd fd fd fd fd fd fd fd fd fd fa
+  0x7c38311e1a80: fa fa fa fa fd fd fd fd fd fd fd fd fd fd fd fd
+  0x7c38311e1b00: fa fa fa fa 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7c38311e1b80: fa fa fa fa fd fd fd fd fd fd fd fd fd fd fd fd
+  0x7c38311e1c00: fa fa fa fa 00 00 00 00 00 00 00 00 00 00 00 fa
+=>0x7c38311e1c80: fa fa fa fa fd fd fd fd fd fd fd[fd]fd fd fd fa
+  0x7c38311e1d00: fa fa fa fa fd fd fd fd fd fd fd fd fd fd fd fd
+  0x7c38311e1d80: fa fa fa fa fd fd fd fd fd fd fd fd fd fd fd fd
+  0x7c38311e1e00: fa fa fa fa fd fd fd fd fd fd fd fd fd fd fd fd
+  0x7c38311e1e80: fa fa fa fa fd fd fd fd fd fd fd fd fd fd fd fd
+  0x7c38311e1f00: fa fa fa fa fd fd fd fd fd fd fd fd fd fd fd fd
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==22469==ABORTING

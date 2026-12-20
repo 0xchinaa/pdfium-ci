@@ -1,0 +1,8 @@
+[probe] provenance: rev=0e1e2a6f7b72d979f6771d922c61c3c52323632a;args=ff8e6d629eb09069;clang=Ubuntu clang version 14.0.0-1ubuntu1.1;san=asan;built=2026-12-20T12:03:33Z
+[probe] focus page-0 widget: 1
+[probe] mode=focusdb, moving focus to page-1 widget
+[probe] FFI_GetPage(index=0) armed=1
+[probe] unload the victim page from inside FFI_GetPage(index=0) (the hostile embedder)
+[probe] FFI_GetPage(index=1) armed=1
+[probe] focus page-1 widget: 1, getpage_calls=2 unloads=1
+[probe] SURVIVED

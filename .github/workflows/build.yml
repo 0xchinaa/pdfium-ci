@@ -615,6 +615,9 @@ jobs:
           VP
           chmod +x "$HOME/verify_provenance.sh"
           REV=$(cd "$HOME/src/pdfium" && git rev-parse HEAD)
+          # A revision guaranteed to differ from the checked-out one, so this
+          # negative test cannot silently pass by coincidence when the pin moves.
+          OLDREV=$(printf '%s' "$REV" | tr '0123456789abcdef' 'abcdef0123456789')
           ARGS=deadbeefdeadbeef
           FAIL=0
           run_case() {
@@ -624,7 +627,7 @@ jobs:
             if [ "$got" != "$want" ]; then echo "::error::negative test '$name' did not behave as required"; FAIL=1; fi
           }
           run_case matching-record  "rev=$REV;args=$ARGS;clang=x;san=asan;built=t" accept
-          run_case older-revision   "rev=0e1e2a6f7b72d979f6771d922c61c3c52323632a;args=$ARGS;clang=x;san=asan;built=t" reject
+          run_case older-revision   "rev=$OLDREV;args=$ARGS;clang=x;san=asan;built=t" reject
           run_case other-commit     "rev=1111111111111111111111111111111111111111;args=$ARGS;clang=x;san=asan;built=t" reject
           run_case wrong-sanitizer  "rev=$REV;args=$ARGS;clang=x;san=ubsan;built=t" reject
           run_case empty-record     "" reject

@@ -72,7 +72,20 @@ jobs:
           set -euo pipefail
           export PATH="$HOME/depot_tools:$PATH"
           cd "$HOME/v8/v8"
-          gn gen out/fuzz --args="$FUZZ_ARGS"
+          set +e
+          gn gen out/fuzz --args="$FUZZ_ARGS" > "$HOME/gn.log" 2>&1
+          code=$?
+          cat "$HOME/gn.log"
+          if [ "$code" -ne 0 ]; then
+            echo "::warning::primary fuzz args rejected; retrying with a minimal set" | tee -a "$HOME/gn.log"
+            gn gen out/fuzz --args='is_debug=false is_asan=true symbol_level=1 target_cpu="x64" use_libfuzzer=true' > "$HOME/gn2.log" 2>&1
+            code=$?
+            cat "$HOME/gn2.log"
+            if [ "$code" -ne 0 ]; then
+              echo "::error::gn gen failed with both arg sets; see gn.log and gn2.log on the published branch"
+              exit 1
+            fi
+          fi
           cp out/fuzz/args.gn "$HOME/args_fuzz.gn"
           cat "$HOME/args_fuzz.gn"
 
@@ -123,7 +136,7 @@ jobs:
           BRANCH="fuzz-${{ github.run_id }}"
           DEST="$HOME/pub/run-${{ github.run_id }}"
           mkdir -p "$DEST"
-          for f in pin_gate.txt args_fuzz.gn fuzz-summary.txt v8_simple_parser_fuzzer.log v8_simple_regexp_fuzzer.log v8_simple_json_fuzzer.log; do
+          for f in pin_gate.txt gn.log gn2.log args_fuzz.gn fuzz-summary.txt v8_simple_parser_fuzzer.log v8_simple_regexp_fuzzer.log v8_simple_json_fuzzer.log; do
             if [ -f "$HOME/$f" ]; then cp "$HOME/$f" "$DEST/"; fi
           done
           if [ -d "$HOME/fuzzout" ]; then mkdir -p "$DEST/artifacts"; cp "$HOME"/fuzzout/* "$DEST/artifacts/" 2>/dev/null || true; fi

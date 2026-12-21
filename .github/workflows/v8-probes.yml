@@ -57,6 +57,15 @@ jobs:
           echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
           ls -la "$(dirname "$BIN")" | head -10
           echo "BIN=$BIN" >> "$GITHUB_ENV"
+          # d8 wants its data files next to the executable: without them it dies
+          # with "Failed to initialize ICU" or "Failed to deserialize the V8
+          # snapshot blob". The artifact keeps them in the run root, so copy them
+          # into the binary's directory.
+          for f in icudtl.dat snapshot_blob.bin; do
+            src=$(find art -name "$f" -type f | head -1)
+            if [ -n "$src" ]; then cp "$src" "$(dirname "$BIN")/"; fi
+          done
+          ls -la "$(dirname "$BIN")" | head -10
           # d8 needs icudtl.dat; it ships in the artifact root, not next to the
           # binary, so pass it explicitly instead of relying on the default path.
           ICU=$(find art -name icudtl.dat -type f | head -1)

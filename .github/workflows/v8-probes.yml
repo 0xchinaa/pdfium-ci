@@ -1,0 +1,127 @@
+name: v8-probes
+
+# Probe-only run: reuses the d8+ASAN binary from an earlier build run instead of
+# rebuilding V8 (a build is ~60-75 minutes; this is minutes). The binary is
+# verified against the provenance record it prints before any probe runs, so a
+# stale or wrong artifact cannot produce a verdict.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_run_id:
+        description: 'run id of the v8-stable-asan run whose artifact holds d8'
+        required: true
+      label:
+        description: 'matrix label of that artifact (stable159 or v8-16.1)'
+        required: true
+        default: 'stable159'
+      expect_rev:
+        description: 'revision the binary must report (provenance gate)'
+        required: true
+        default: 'ac27cdef9f6b34eb0df0842974001cc4fcca4dbc'
+
+permissions:
+  contents: write
+
+jobs:
+  probes:
+    name: probes-${{ github.event.inputs.label }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out this repository (for v8probes/)
+        uses: actions/checkout@v4
+
+      - name: Fetch the d8 binary from the build run
+        uses: actions/download-artifact@v4
+        with:
+          name: d8-asan-${{ github.event.inputs.label }}-run-${{ github.event.inputs.build_run_id }}
+          run-id: ${{ github.event.inputs.build_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: $HOME/art
+
+      - name: Locate and verify the binary
+        run: |
+          set -uo pipefail
+          BIN=$(find "$HOME/art" -name d8 -type f | head -1)
+          echo "binary=$BIN"
+          [ -n "$BIN" ] || { echo "::error::no d8 in the artifact"; exit 1; }
+          chmod +x "$BIN"
+          echo "BIN=$BIN" >> "$GITHUB_ENV"
+          sha256sum "$BIN" | tee "$HOME/BINARY_HASHES.txt"
+          "$BIN" --version 2>&1 | tee "$HOME/VALIDATION_RESULTS.txt"
+          printf 'print("probe-run smoke");\n' > "$HOME/smoke.js"
+          ASAN_OPTIONS=symbolize=1:detect_leaks=0 "$BIN" "$HOME/smoke.js" > "$HOME/smoke.log" 2>&1
+          echo "smoke_exit=$?" | tee -a "$HOME/VALIDATION_RESULTS.txt"
+          cat "$HOME/smoke.log" | tee -a "$HOME/VALIDATION_RESULTS.txt"
+          PROV=$(grep -o '\[pin\] provenance: [^ ]*' "$HOME/smoke.log" | head -1 | sed 's/.*provenance: //')
+          echo "binary_provenance=$PROV" | tee -a "$HOME/VALIDATION_RESULTS.txt"
+          GOT_REV=$(printf '%s' "$PROV" | sed -n 's/.*rev=\([0-9a-f][0-9a-f]*\).*/\1/p')
+          if [ "$GOT_REV" != "${{ github.event.inputs.expect_rev }}" ]; then
+            echo "::error::PROVENANCE MISMATCH: binary reports rev=$GOT_REV, expected ${{ github.event.inputs.expect_rev }}; refusing to run probes"
+            exit 1
+          fi
+          echo "provenance_gate=PASS (binary reports the expected revision)" | tee -a "$HOME/VALIDATION_RESULTS.txt"
+
+      - name: Run probes
+        run: |
+          # GitHub runs this with `bash -e`; a crashing probe must not abort the loop.
+          set +e
+          set -uo pipefail
+          BIN="$BIN"
+          mkdir -p "$HOME/results"
+          : > "$HOME/results/RESULTS.txt"
+          shopt -s nullglob
+          n=0
+          for f in "$GITHUB_WORKSPACE"/v8probes/*.js; do
+            n=$((n+1))
+            name=$(basename "$f")
+            log="$HOME/results/$name.log"
+            EXTRA=$(head -20 "$f" | grep -o '^// Flags:.*' | head -1 | sed 's|^// Flags: *||' || true)
+            ASAN_OPTIONS=symbolize=1:detect_leaks=0:abort_on_error=0 \
+              timeout -s KILL 180 "$BIN" --expose-gc --stack-size=2000 $EXTRA "$f" > "$log" 2>&1
+            code=$?
+            verdict=pass
+            if grep -q 'AddressSanitizer' "$log"; then verdict=asan; fi
+            if grep -qE '^(CANARY-|NATURAL-MISCOMPILE|CANDIDATE-)' "$log"; then verdict=mismatch; fi
+            if [ "$code" -ne 0 ] && [ "$verdict" = pass ]; then verdict=no-crash-nonzero; fi
+            printf '%-44s exit=%-5s verdict=%s flags=%s\n' "$name" "$code" "$verdict" "$EXTRA" | tee -a "$HOME/results/RESULTS.txt"
+          done
+          echo "probe_files=$n" | tee -a "$HOME/results/RESULTS.txt"
+          if [ "$n" -eq 0 ]; then
+            echo "::error::no probe files found under $GITHUB_WORKSPACE/v8probes; refusing to let an empty probe step look green"
+            exit 1
+          fi
+
+      - name: Publish results to a branch
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          BRANCH="probes-${{ github.run_id }}-${{ github.event.inputs.label }}"
+          DEST="$HOME/pub/run-${{ github.run_id }}"
+          mkdir -p "$DEST"
+          for f in VALIDATION_RESULTS.txt BINARY_HASHES.txt smoke.js smoke.log; do
+            if [ -f "$HOME/$f" ]; then cp "$HOME/$f" "$DEST/"; fi
+          done
+          if [ -d "$HOME/results" ]; then cp -r "$HOME/results" "$DEST/"; fi
+          {
+            echo "probe_run_id=${{ github.run_id }}"
+            echo "build_run_id=${{ github.event.inputs.build_run_id }}"
+            echo "label=${{ github.event.inputs.label }}"
+            echo "expected_rev=${{ github.event.inputs.expect_rev }}"
+            echo "published_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > "$DEST/meta.txt"
+          ( cd "$DEST" && sha256sum $(find . -type f ! -name SHA256SUMS.txt) > SHA256SUMS.txt 2>/dev/null || true )
+          cd "$HOME/pub"
+          git init -q
+          git config user.email "ci@v8-ci.local"
+          git config user.name "v8-ci"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git checkout -q -b "$BRANCH"
+          git add -A
+          git commit -q -m "probe run ${{ github.run_id }} on ${{ github.event.inputs.label }}" || echo "nothing to commit"
+          git push -q origin "HEAD:refs/heads/$BRANCH"
+          echo "published: branch $BRANCH"

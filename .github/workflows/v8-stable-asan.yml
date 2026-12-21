@@ -325,3 +325,4 @@ jobs:
           retention-days: 14
           path: |
             /home/runner/pub/run-${{ github.run_id }}/
+            /home/runner/v8/v8/out/x64.asan/d8

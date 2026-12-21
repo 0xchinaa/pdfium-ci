@@ -1,0 +1,10 @@
+asan_symbols=617
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 version 15.9.128.73
+smoke_exit=0
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+2
+2,4,6
+binary_provenance=rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+source_rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc args_hash=e1ad0eb789db77cc
+provenance_gate=PASS (binary and source are the same revision)

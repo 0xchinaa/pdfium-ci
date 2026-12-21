@@ -283,7 +283,15 @@ jobs:
           echo "== .so under out/ and third_party/ =="
           find out third_party \( -name '*.so' -o -name '*.so.*' \) 2>/dev/null | head -20
           LIBS="$HOME/pub/run-${{ github.run_id }}/libs"
+          DEST="$HOME/pub/run-${{ github.run_id }}"
           mkdir -p "$LIBS"
+          # d8 cannot start without ICU data ("Failed to initialize ICU"). The
+          # build tree has icudtl.dat next to the binary, so the artifact needs it
+          # too, otherwise the probe-only run downloads a d8 that will not run.
+          for f in icudtl.dat snapshot_blob.bin natives_blob.bin; do
+            if [ -f "out/x64.asan/$f" ]; then cp -n "out/x64.asan/$f" "$DEST/"; fi
+          done
+          ls -la "$DEST" | head -20
           find out third_party \( -name '*.so' -o -name '*.so.*' \) 2>/dev/null | while read -r f; do
             if [ -f "$f" ]; then cp -n "$f" "$LIBS/" 2>/dev/null || true; fi
           done
@@ -322,14 +330,25 @@ jobs:
           ( cd "$DEST" && sha256sum $(find . -type f ! -name SHA256SUMS.txt) > SHA256SUMS.txt 2>/dev/null || true )
           ls -la "$DEST"
           cd "$HOME/pub"
+          # The shared libraries are ~300 MB and belong in the artifact, not in a
+          # git branch: pushing them failed with "RPC failed; HTTP 408".
+          printf 'run-*/libs/\n' > .gitignore
           git init -q
+          git config http.postBuffer 524288000
           git config user.email "ci@v8-ci.local"
           git config user.name "v8-ci"
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git checkout -q -b "$BRANCH"
           git add -A
           git commit -q -m "ci output: run ${{ github.run_id }} asan" || echo "nothing to commit"
-          git push -q origin "HEAD:refs/heads/$BRANCH"
+          pushed=0
+          for i in 1 2 3; do
+            if git push -q origin "HEAD:refs/heads/$BRANCH"; then pushed=1; break; fi
+            echo "push attempt $i failed; retrying"
+            sleep 10
+          done
+          [ "$pushed" = 1 ] || { echo "::error::could not publish $BRANCH after 3 attempts"; exit 1; }
+          echo "published: branch $BRANCH"
           echo "published: branch $BRANCH, path run-${{ github.run_id }}/"
 
       - name: Upload artifacts

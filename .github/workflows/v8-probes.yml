@@ -52,7 +52,8 @@ jobs:
           chmod +x "$BIN"
           # The ASAN build links against libsanitizer_shared_hooks.so, which ships
           # next to the binary in the artifact.
-          export LD_LIBRARY_PATH="$(dirname "$BIN"):${LD_LIBRARY_PATH:-}"
+          LIBS_DIR=$(find art -type d -name libs | head -1)
+          export LD_LIBRARY_PATH="$(dirname "$BIN")${LIBS_DIR:+:$LIBS_DIR}:${LD_LIBRARY_PATH:-}"
           echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
           ls -la "$(dirname "$BIN")" | head -10
           echo "BIN=$BIN" >> "$GITHUB_ENV"

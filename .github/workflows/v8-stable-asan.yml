@@ -273,6 +273,22 @@ jobs:
           path: ~/.ccache
           key: ccache-v8-asan-${{ env.V8_REV }}-v1
 
+      - name: Collect shared libraries the binary needs
+        if: always()
+        run: |
+          set -uo pipefail
+          cd "$HOME/v8/v8"
+          echo "== ldd =="
+          ldd out/x64.asan/d8 2>&1 | head -20
+          echo "== .so under out/ and third_party/ =="
+          find out third_party \( -name '*.so' -o -name '*.so.*' \) 2>/dev/null | head -20
+          LIBS="$HOME/pub/run-${{ github.run_id }}/libs"
+          mkdir -p "$LIBS"
+          find out third_party \( -name '*.so' -o -name '*.so.*' \) 2>/dev/null | while read -r f; do
+            if [ -f "$f" ]; then cp -n "$f" "$LIBS/" 2>/dev/null || true; fi
+          done
+          ls -la "$LIBS" | head -20
+
       - name: Publish results to a branch
         if: always()
         env:

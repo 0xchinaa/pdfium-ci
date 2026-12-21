@@ -67,35 +67,53 @@ jobs:
           echo "version_gate=OK ($VER)" | tee -a "$HOME/pin_gate.txt"
           df -h
 
-      - name: gn gen (libFuzzer + ASAN)
+      - name: gn gen (fuzzer + ASAN)
         run: |
-          set -euo pipefail
+          set -uo pipefail
           export PATH="$HOME/depot_tools:$PATH"
           cd "$HOME/v8/v8"
-          set +e
-          gn gen out/fuzz --args="$FUZZ_ARGS" > "$HOME/gn.log" 2>&1
-          code=$?
-          cat "$HOME/gn.log"
-          if [ "$code" -ne 0 ]; then
-            echo "::warning::primary fuzz args rejected; retrying with a minimal set" | tee -a "$HOME/gn.log"
-            gn gen out/fuzz --args='is_debug=false is_asan=true symbol_level=1 target_cpu="x64" use_libfuzzer=true' > "$HOME/gn2.log" 2>&1
+          # libFuzzer needs //testing/libfuzzer, which exists only in a Chromium
+          # checkout: third_party/fuzztest/BUILD.gn cannot load it in a standalone
+          # V8 tree, so use_libfuzzer=true dies at gn gen. Try libFuzzer first,
+          # then the plain fuzzer binaries, which the harness drives with a
+          # mutation loop instead of coverage guidance.
+          try_args() {
+            label="$1"; args="$2"
+            rm -rf out/fuzz
+            echo "== attempt $label =="
+            echo "args: $args"
+            gn gen out/fuzz --args="$args" > "$HOME/gn-$label.log" 2>&1
             code=$?
-            cat "$HOME/gn2.log"
-            if [ "$code" -ne 0 ]; then
-              echo "::error::gn gen failed with both arg sets; see gn.log and gn2.log on the published branch"
-              exit 1
+            tail -25 "$HOME/gn-$label.log"
+            if [ "$code" -eq 0 ] && [ -f out/fuzz/args.gn ]; then
+              echo "$label" > "$HOME/fuzz_mode.txt"
+              echo "$args" > "$HOME/args_fuzz.gn"
+              echo "gn_gen=OK ($label)"
+              return 0
             fi
-          fi
-          cp out/fuzz/args.gn "$HOME/args_fuzz.gn"
-          cat "$HOME/args_fuzz.gn"
+            return 1
+          }
+          if try_args libfuzzer "$FUZZ_ARGS"; then exit 0; fi
+          if try_args libfuzzer-min 'is_debug=false is_asan=true symbol_level=1 target_cpu="x64" v8_enable_sandbox=false use_libfuzzer=true'; then exit 0; fi
+          if try_args plain 'is_debug=false is_asan=true symbol_level=1 target_cpu="x64" v8_enable_sandbox=false use_libfuzzer=false'; then exit 0; fi
+          echo "::error::gn gen failed for every fuzzer configuration; see gn-*.log on the published branch"
+          exit 1
 
       - name: Build fuzzers
         run: |
-          set -euo pipefail
+          set -uo pipefail
           export PATH="$HOME/depot_tools:$PATH"
           cd "$HOME/v8/v8"
-          autoninja -C out/fuzz v8_simple_parser_fuzzer v8_simple_regexp_fuzzer v8_simple_json_fuzzer 2>&1 | tail -40
-          ls -la out/fuzz/v8_simple_*_fuzzer
+          echo "fuzz_mode=$(cat "$HOME/fuzz_mode.txt")"
+          autoninja -C out/fuzz v8_simple_parser_fuzzer v8_simple_regexp_fuzzer v8_simple_json_fuzzer > "$HOME/build_fuzz.log" 2>&1
+          code=$?
+          tail -40 "$HOME/build_fuzz.log"
+          echo "build_exit=$code"
+          ls -la out/fuzz/ 2>/dev/null | head -20
+          if [ ! -x out/fuzz/v8_simple_parser_fuzzer ]; then
+            echo "::error::no fuzzer binary was produced (build exit $code)"
+            exit 1
+          fi
 
       - name: Seed corpora and fuzz
         run: |
@@ -121,9 +139,58 @@ jobs:
             echo "$name exit=$code" | tee -a "$HOME/fuzz-summary.txt"
             grep -E 'ERROR: AddressSanitizer|runtime error|Check failed|SUMMARY:|stat::number_of_executed_units' "$HOME/$name.log" | tail -5 | tee -a "$HOME/fuzz-summary.txt"
           }
-          run_one v8_simple_parser_fuzzer "$HOME/corpus/js"
-          run_one v8_simple_regexp_fuzzer "$HOME/corpus/regexp"
-          run_one v8_simple_json_fuzzer "$HOME/corpus/json"
+          # Plain mode has no libFuzzer main, so drive the same binaries with a
+          # dumb mutation loop: mutate a seed, run it, keep anything that trips
+          # ASAN or a V8 check. No coverage guidance, so yield is much lower than
+          # libFuzzer; this is a low-intensity background check, not a fuzzer.
+          dumb_one() {
+            name="$1"; corpus="$2"
+            echo "== $name (plain mutation loop, ${SECS}s) ==" | tee -a "$HOME/fuzz-summary.txt"
+            stop=$(( $(date +%s) + SECS ))
+            it=0
+            while [ "$(date +%s)" -lt "$stop" ]; do
+              it=$((it+1))
+              seed=$(ls "$corpus"/* 2>/dev/null | shuf -n 1)
+              if [ -z "$seed" ]; then break; fi
+              python3 - "$seed" > "$HOME/fuzzout/in.js" <<'PYMUT'
+          import random, sys
+          b = bytearray(open(sys.argv[1], 'rb').read())
+          for _ in range(random.randint(1, 12)):
+              if not b:
+                  break
+              op = random.randint(0, 2)
+              i = random.randrange(len(b))
+              if op == 0:
+                  b[i] = random.randrange(256)
+              elif op == 1:
+                  del b[i]
+              else:
+                  b.insert(i, random.randrange(256))
+          sys.stdout.buffer.write(bytes(b))
+          PYMUT
+              timeout -s KILL 20 "out/fuzz/$name" "$HOME/fuzzout/in.js" > "$HOME/fuzzout/last.log" 2>&1
+              code=$?
+              if [ "$code" -ne 0 ] && grep -qE 'AddressSanitizer|Check failed|FATAL|Received signal' "$HOME/fuzzout/last.log"; then
+                cp "$HOME/fuzzout/in.js" "$HOME/fuzzout/$name-$it.crash"
+                cp "$HOME/fuzzout/last.log" "$HOME/fuzzout/$name-$it.log"
+                echo "$name crashed at iteration $it (exit $code)" | tee -a "$HOME/fuzz-summary.txt"
+                grep -E 'AddressSanitizer|Check failed|SUMMARY:|Received signal' "$HOME/fuzzout/last.log" | head -5 | tee -a "$HOME/fuzz-summary.txt"
+                break
+              fi
+            done
+            echo "$name iterations=$it" | tee -a "$HOME/fuzz-summary.txt"
+          }
+          MODE=$(cat "$HOME/fuzz_mode.txt" 2>/dev/null || echo libfuzzer)
+          echo "fuzz_mode=$MODE" | tee -a "$HOME/fuzz-summary.txt"
+          if [ "$MODE" = plain ]; then
+            dumb_one v8_simple_parser_fuzzer "$HOME/corpus/js"
+            dumb_one v8_simple_regexp_fuzzer "$HOME/corpus/regexp"
+            dumb_one v8_simple_json_fuzzer "$HOME/corpus/json"
+          else
+            run_one v8_simple_parser_fuzzer "$HOME/corpus/js"
+            run_one v8_simple_regexp_fuzzer "$HOME/corpus/regexp"
+            run_one v8_simple_json_fuzzer "$HOME/corpus/json"
+          fi
           echo "== artifacts ==" | tee -a "$HOME/fuzz-summary.txt"
           ls -la "$HOME/fuzzout" | tee -a "$HOME/fuzz-summary.txt"
 
@@ -136,9 +203,10 @@ jobs:
           BRANCH="fuzz-${{ github.run_id }}"
           DEST="$HOME/pub/run-${{ github.run_id }}"
           mkdir -p "$DEST"
-          for f in pin_gate.txt gn.log gn2.log args_fuzz.gn fuzz-summary.txt v8_simple_parser_fuzzer.log v8_simple_regexp_fuzzer.log v8_simple_json_fuzzer.log; do
+          for f in pin_gate.txt gn.log gn2.log fuzz_mode.txt args_fuzz.gn build_fuzz.log fuzz-summary.txt v8_simple_parser_fuzzer.log v8_simple_regexp_fuzzer.log v8_simple_json_fuzzer.log; do
             if [ -f "$HOME/$f" ]; then cp "$HOME/$f" "$DEST/"; fi
           done
+          for f in "$HOME"/gn-*.log; do if [ -f "$f" ]; then cp "$f" "$DEST/"; fi; done
           if [ -d "$HOME/fuzzout" ]; then mkdir -p "$DEST/artifacts"; cp "$HOME"/fuzzout/* "$DEST/artifacts/" 2>/dev/null || true; fi
           {
             echo "run_id=${{ github.run_id }}"

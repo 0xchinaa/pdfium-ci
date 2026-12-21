@@ -326,3 +326,4 @@ jobs:
           path: |
             /home/runner/pub/run-${{ github.run_id }}/
             /home/runner/v8/v8/out/x64.asan/d8
+            /home/runner/v8/v8/out/x64.asan/*.so

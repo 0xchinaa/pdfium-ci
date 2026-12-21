@@ -39,12 +39,14 @@ jobs:
           name: d8-asan-${{ github.event.inputs.label }}-run-${{ github.event.inputs.build_run_id }}
           run-id: ${{ github.event.inputs.build_run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          path: $HOME/art
+          path: art
 
       - name: Locate and verify the binary
         run: |
           set -uo pipefail
-          BIN=$(find "$HOME/art" -name d8 -type f | head -1)
+          echo "== artifact tree =="
+          find art -maxdepth 6 -type f | head -40
+          BIN=$(find art -name d8 -type f | head -1)
           echo "binary=$BIN"
           [ -n "$BIN" ] || { echo "::error::no d8 in the artifact"; exit 1; }
           chmod +x "$BIN"

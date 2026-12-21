@@ -1,0 +1,8 @@
+[pin] provenance: rev=ad0155d108f066b65cc1a87105f33f7c9e10adc0;args=e1ad0eb789db77cc;san=asan;v8=16.1.169.4
+V8 version 16.1.169.4
+smoke_exit=0
+[pin] provenance: rev=ad0155d108f066b65cc1a87105f33f7c9e10adc0;args=e1ad0eb789db77cc;san=asan;v8=16.1.169.4
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+probe-run smoke
+binary_provenance=rev=ad0155d108f066b65cc1a87105f33f7c9e10adc0;args=e1ad0eb789db77cc;san=asan;v8=16.1.169.4
+provenance_gate=PASS (binary reports the expected revision)

@@ -57,10 +57,17 @@ jobs:
           echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
           ls -la "$(dirname "$BIN")" | head -10
           echo "BIN=$BIN" >> "$GITHUB_ENV"
+          # d8 needs icudtl.dat; it ships in the artifact root, not next to the
+          # binary, so pass it explicitly instead of relying on the default path.
+          ICU=$(find art -name icudtl.dat -type f | head -1)
+          echo "icu_data=$ICU"
+          ICU_FLAG=""
+          if [ -n "$ICU" ]; then ICU_FLAG="--icu-data-file=$ICU"; fi
+          echo "ICU_FLAG=$ICU_FLAG" >> "$GITHUB_ENV"
           sha256sum "$BIN" | tee "$HOME/BINARY_HASHES.txt"
           "$BIN" --version 2>&1 | tee "$HOME/VALIDATION_RESULTS.txt"
           printf 'print("probe-run smoke");\n' > "$HOME/smoke.js"
-          ASAN_OPTIONS=symbolize=1:detect_leaks=0 "$BIN" "$HOME/smoke.js" > "$HOME/smoke.log" 2>&1
+          ASAN_OPTIONS=symbolize=1:detect_leaks=0 "$BIN" $ICU_FLAG "$HOME/smoke.js" > "$HOME/smoke.log" 2>&1
           echo "smoke_exit=$?" | tee -a "$HOME/VALIDATION_RESULTS.txt"
           cat "$HOME/smoke.log" | tee -a "$HOME/VALIDATION_RESULTS.txt"
           PROV=$(grep -o '\[pin\] provenance: [^ ]*' "$HOME/smoke.log" | head -1 | sed 's/.*provenance: //')
@@ -88,7 +95,7 @@ jobs:
             log="$HOME/results/$name.log"
             EXTRA=$(head -20 "$f" | grep -o '^// Flags:.*' | head -1 | sed 's|^// Flags: *||' || true)
             ASAN_OPTIONS=symbolize=1:detect_leaks=0:abort_on_error=0 \
-              timeout -s KILL 180 "$BIN" --expose-gc --stack-size=2000 $EXTRA "$f" > "$log" 2>&1
+              timeout -s KILL 180 "$BIN" $ICU_FLAG --expose-gc --stack-size=2000 $EXTRA "$f" > "$log" 2>&1
             code=$?
             verdict=pass
             if grep -q 'AddressSanitizer' "$log"; then verdict=asan; fi
@@ -131,5 +138,11 @@ jobs:
           git checkout -q -b "$BRANCH"
           git add -A
           git commit -q -m "probe run ${{ github.run_id }} on ${{ github.event.inputs.label }}" || echo "nothing to commit"
-          git push -q origin "HEAD:refs/heads/$BRANCH"
+          pushed=0
+          for i in 1 2 3; do
+            if git push -q origin "HEAD:refs/heads/$BRANCH"; then pushed=1; break; fi
+            echo "push attempt $i failed; retrying"
+            sleep 10
+          done
+          [ "$pushed" = 1 ] || { echo "::error::could not publish $BRANCH after 3 attempts"; exit 1; }
           echo "published: branch $BRANCH"

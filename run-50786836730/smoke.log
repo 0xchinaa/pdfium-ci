@@ -1,0 +1,24 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+Failed to open startup resource 'art/v8/v8/out/x64.asan/snapshot_blob.bin'.
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+
+
+#
+# Fatal error
+# Failed to deserialize the V8 snapshot blob. This can mean that the snapshot blob file is corrupted or missing.
+#
+#
+#
+#FailureMessage Object: 0x7b71bf30e460
+==== C stack trace ===============================
+
+    art/v8/v8/out/x64.asan/d8(___interceptor_backtrace+0x4a) [0x555645e2cdea]
+    art/v8/v8/out/x64.asan/d8(v8::base::debug::StackTrace::StackTrace()+0x34) [0x55564bdeac64]
+    art/v8/v8/out/x64.asan/d8(+0x87c7ecb) [0x55564bde8ecb]
+    art/v8/v8/out/x64.asan/d8(V8_Fatal(char const*, ...)+0x285) [0x55564bdc2f05]
+    art/v8/v8/out/x64.asan/d8(v8::Isolate::Initialize(v8::Isolate*, v8::Isolate::CreateParams const&)+0x8c5) [0x555646063835]
+    art/v8/v8/out/x64.asan/d8(v8::Isolate::New(v8::Isolate::CreateParams const&)+0x132) [0x555646063bf2]
+    art/v8/v8/out/x64.asan/d8(v8::Shell::Main(int, char**)+0xd6a) [0x555645f5641a]
+    /lib/x86_64-linux-gnu/libc.so.6(+0x29d90) [0x7f71c1029d90]
+    /lib/x86_64-linux-gnu/libc.so.6(__libc_start_main+0x80) [0x7f71c1029e40]
+    art/v8/v8/out/x64.asan/d8(_start+0x2a) [0x555645ddf02a]

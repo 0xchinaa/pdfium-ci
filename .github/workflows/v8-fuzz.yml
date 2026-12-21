@@ -1,0 +1,149 @@
+name: v8-fuzz
+
+# Background fuzzing at the Stable pin (method (b)). Separate workflow on purpose:
+# the fuzzers need use_libfuzzer=true, which is a different build configuration
+# from the d8 lane, so sharing that job would mean either rebuilding d8 with the
+# wrong args or a second checkout inside it. This way the d8 lane cannot be broken
+# by a fuzzing change.
+#
+# Yield expectation is low and stated honestly in the report: Google runs these
+# same targets continuously under ClusterFuzz with coverage guidance. This runs
+# them without a persistent corpus, so treat any crash as a lead to verify on the
+# d8 lane, never as a finding.
+
+on:
+  workflow_dispatch:
+    inputs:
+      seconds_per_target:
+        description: 'libFuzzer -max_total_time per target, in seconds'
+        required: false
+        default: '300'
+
+env:
+  V8_REV: ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
+  V8_VERSION: 15.9.128.73
+  CHROME_STABLE: 159.0.8154.112
+  FUZZ_ARGS: 'is_debug=false is_asan=true symbol_level=1 target_cpu="x64" use_libfuzzer=true v8_enable_backtrace=true dcheck_always_on=false is_component_build=false use_thin_lto=false'
+
+permissions:
+  contents: write
+
+jobs:
+  fuzz:
+    name: fuzz-pin
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h
+
+      - name: Checkout V8 at the pinned revision
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          export PATH="$HOME/depot_tools:$PATH"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+          mkdir -p "$HOME/v8" && cd "$HOME/v8"
+          fetch v8
+          cd v8
+          git checkout -q "$V8_REV"
+          gclient sync -D --no-history -j 4
+          git checkout -q "$V8_REV"
+          HEAD=$(git rev-parse HEAD)
+          [ "$HEAD" = "$V8_REV" ] || { echo "::error::checked out $HEAD but the pin is $V8_REV"; exit 1; }
+          {
+            echo "pin_gate=OK"
+            echo "v8_rev=$HEAD"
+            echo "v8_subject=$(git show -s --format=%s HEAD)"
+            echo "chrome_stable=$CHROME_STABLE"
+            echo "expected_v8_version=$V8_VERSION"
+          } | tee "$HOME/pin_gate.txt"
+          VER=$(grep -E 'define V8_(MAJOR|MINOR|BUILD_NUMBER|PATCH_LEVEL)' include/v8-version.h | awk '{print $3}' | paste -sd.)
+          [ "$VER" = "$V8_VERSION" ] || { echo "::error::version header says $VER but the pin chain says $V8_VERSION"; exit 1; }
+          echo "version_gate=OK ($VER)" | tee -a "$HOME/pin_gate.txt"
+          df -h
+
+      - name: gn gen (libFuzzer + ASAN)
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/v8/v8"
+          gn gen out/fuzz --args="$FUZZ_ARGS"
+          cp out/fuzz/args.gn "$HOME/args_fuzz.gn"
+          cat "$HOME/args_fuzz.gn"
+
+      - name: Build fuzzers
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/depot_tools:$PATH"
+          cd "$HOME/v8/v8"
+          autoninja -C out/fuzz v8_simple_parser_fuzzer v8_simple_regexp_fuzzer v8_simple_json_fuzzer 2>&1 | tail -40
+          ls -la out/fuzz/v8_simple_*_fuzzer
+
+      - name: Seed corpora and fuzz
+        run: |
+          set +e
+          set -uo pipefail
+          cd "$HOME/v8/v8"
+          mkdir -p "$HOME/fuzzout" "$HOME/corpus/js" "$HOME/corpus/regexp" "$HOME/corpus/json"
+          # Seed corpora: a handful of real files so the mutators start from
+          # something syntactically plausible rather than from noise.
+          find test/mjsunit -name '*.js' | head -200 | while read -r f; do cp "$f" "$HOME/corpus/js/" 2>/dev/null; done
+          find test/mjsunit -name '*.js' | head -50 | while read -r f; do cp "$f" "$HOME/corpus/regexp/" 2>/dev/null; done
+          printf '{"a":[1,2,3],"b":{"c":true},"d":null}\n' > "$HOME/corpus/json/seed1.json"
+          printf '[1,2,3,4,5]\n' > "$HOME/corpus/json/seed2.json"
+          SECS="${{ github.event.inputs.seconds_per_target }}"
+          : > "$HOME/fuzz-summary.txt"
+          run_one() {
+            name="$1"; corpus="$2"
+            echo "== $name for ${SECS}s ==" | tee -a "$HOME/fuzz-summary.txt"
+            ASAN_OPTIONS=symbolize=1:detect_leaks=0:abort_on_error=0 \
+              "out/fuzz/$name" -max_total_time="$SECS" -print_final_stats=1 \
+              -artifact_prefix="$HOME/fuzzout/$name-" "$corpus" > "$HOME/$name.log" 2>&1
+            code=$?
+            echo "$name exit=$code" | tee -a "$HOME/fuzz-summary.txt"
+            grep -E 'ERROR: AddressSanitizer|runtime error|Check failed|SUMMARY:|stat::number_of_executed_units' "$HOME/$name.log" | tail -5 | tee -a "$HOME/fuzz-summary.txt"
+          }
+          run_one v8_simple_parser_fuzzer "$HOME/corpus/js"
+          run_one v8_simple_regexp_fuzzer "$HOME/corpus/regexp"
+          run_one v8_simple_json_fuzzer "$HOME/corpus/json"
+          echo "== artifacts ==" | tee -a "$HOME/fuzz-summary.txt"
+          ls -la "$HOME/fuzzout" | tee -a "$HOME/fuzz-summary.txt"
+
+      - name: Publish results to a branch
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          BRANCH="fuzz-${{ github.run_id }}"
+          DEST="$HOME/pub/run-${{ github.run_id }}"
+          mkdir -p "$DEST"
+          for f in pin_gate.txt args_fuzz.gn fuzz-summary.txt v8_simple_parser_fuzzer.log v8_simple_regexp_fuzzer.log v8_simple_json_fuzzer.log; do
+            if [ -f "$HOME/$f" ]; then cp "$HOME/$f" "$DEST/"; fi
+          done
+          if [ -d "$HOME/fuzzout" ]; then mkdir -p "$DEST/artifacts"; cp "$HOME"/fuzzout/* "$DEST/artifacts/" 2>/dev/null || true; fi
+          {
+            echo "run_id=${{ github.run_id }}"
+            echo "v8_rev=$V8_REV"
+            echo "v8_version=$V8_VERSION"
+            echo "chrome_stable=$CHROME_STABLE"
+            echo "gn_args=$FUZZ_ARGS"
+            echo "seconds_per_target=${{ github.event.inputs.seconds_per_target }}"
+            echo "published_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } > "$DEST/meta.txt"
+          ( cd "$DEST" && sha256sum $(find . -type f ! -name SHA256SUMS.txt) > SHA256SUMS.txt 2>/dev/null || true )
+          cd "$HOME/pub"
+          git init -q
+          git config user.email "ci@v8-ci.local"
+          git config user.name "v8-ci"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git checkout -q -b "$BRANCH"
+          git add -A
+          git commit -q -m "fuzz run ${{ github.run_id }}" || echo "nothing to commit"
+          git push -q origin "HEAD:refs/heads/$BRANCH"
+          echo "published: branch $BRANCH"

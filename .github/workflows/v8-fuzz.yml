@@ -18,6 +18,11 @@ on:
         description: 'libFuzzer -max_total_time per target, in seconds'
         required: false
         default: '300'
+  schedule:
+    # Daily background run so method (b) keeps going without a manual dispatch.
+    # Off-peak minute on purpose; GitHub may delay scheduled runs by a few minutes.
+    # A crash here is a lead to verify on the d8 lane, never a finding.
+    - cron: '17 2 * * *'
 
 env:
   V8_REV: ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
@@ -127,7 +132,10 @@ jobs:
           find test/mjsunit -name '*.js' | head -50 | while read -r f; do cp "$f" "$HOME/corpus/regexp/" 2>/dev/null; done
           printf '{"a":[1,2,3],"b":{"c":true},"d":null}\n' > "$HOME/corpus/json/seed1.json"
           printf '[1,2,3,4,5]\n' > "$HOME/corpus/json/seed2.json"
+          # A scheduled run has no inputs, so fall back to the same default the
+          # manual dispatch form uses.
           SECS="${{ github.event.inputs.seconds_per_target }}"
+          SECS="${SECS:-300}"
           : > "$HOME/fuzz-summary.txt"
           run_one() {
             name="$1"; corpus="$2"

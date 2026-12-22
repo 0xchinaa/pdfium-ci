@@ -1,0 +1,14 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+canary: observed=-2 expected=2147483646
+CANARY-MISCOMPILE
+Received signal 11 SEGV_ACCERR 7a150dffffff
+
+==== C stack trace ===============================
+
+art/v8/v8/out/x64.asan/d8(___interceptor_backtrace+0x4a)[0x559ed9d01dea]
+art/v8/v8/out/x64.asan/d8(_ZN2v84base5debug10StackTraceC2Ev+0x34)[0x559edfcbfc64]
+art/v8/v8/out/x64.asan/d8(+0x87c9a50)[0x559edfcbfa50]
+/lib/x86_64-linux-gnu/libc.so.6(+0x424b0)[0x7f5da42424b0]
+[0x559eae000740]
+[end of stack trace]

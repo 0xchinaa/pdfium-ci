@@ -1,0 +1,7 @@
+pin_gate=OK
+v8_rev=a4ab7dacbf09da8149be0120f757071c0684c9c6
+v8_subject=Version 16.1.169.5
+v8_commit_date=2026-12-23T02:17:52-08:00
+chrome_stable=159.0.8154.112
+expected_v8_version=16.1.169.5
+version_gate=OK (16.1.169.5)

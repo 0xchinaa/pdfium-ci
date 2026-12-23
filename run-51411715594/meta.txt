@@ -1,0 +1,14 @@
+run_id=51411715594
+workflow_sha=ee5b03e449b9a95a09e5fcecafc17ca5a14f5652
+note=pinned build
+tested_rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
+tested_version=15.9.128.73
+tested_label=stable159
+primary_rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
+primary_version=15.9.128.73
+secondary_rev=a4ab7dacbf09da8149be0120f757071c0684c9c6
+secondary_version=16.1.169.5
+chrome_stable=159.0.8154.112
+gn_args=is_debug=false is_asan=true symbol_level=1 target_cpu="x64" v8_enable_backtrace=true dcheck_always_on=false v8_enable_sandbox=true v8_enable_pointer_compression=true is_component_build=false use_thin_lto=false cc_wrapper="ccache"
+runner=Linux
+published_at=2026-12-23T20:21:39Z

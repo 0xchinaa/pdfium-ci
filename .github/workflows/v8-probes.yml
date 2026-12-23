@@ -45,7 +45,10 @@ jobs:
         run: |
           set -uo pipefail
           echo "== artifact tree =="
-          find art -maxdepth 6 -type f | head -40
+          # head closes the pipe early on a large artifact, find then reports a write
+          # error, and GitHub runs this step with bash -e: without || true the whole
+          # step dies on a harmless SIGPIPE.
+          find art -maxdepth 6 -type f | head -40 || true
           BIN=$(find art -name d8 -type f | head -1)
           echo "binary=$BIN"
           [ -n "$BIN" ] || { echo "::error::no d8 in the artifact"; exit 1; }
@@ -55,7 +58,7 @@ jobs:
           LIBS_DIR=$(find art -type d -name libs | head -1)
           export LD_LIBRARY_PATH="$(dirname "$BIN")${LIBS_DIR:+:$LIBS_DIR}:${LD_LIBRARY_PATH:-}"
           echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
-          ls -la "$(dirname "$BIN")" | head -10
+          ls -la "$(dirname "$BIN")" | head -10 || true
           echo "BIN=$BIN" >> "$GITHUB_ENV"
           # d8 wants its data files next to the executable: without them it dies
           # with "Failed to initialize ICU" or "Failed to deserialize the V8
@@ -65,7 +68,7 @@ jobs:
             src=$(find art -name "$f" -type f | head -1)
             if [ -n "$src" ]; then cp "$src" "$(dirname "$BIN")/"; fi
           done
-          ls -la "$(dirname "$BIN")" | head -10
+          ls -la "$(dirname "$BIN")" | head -10 || true
           # d8 needs icudtl.dat; it ships in the artifact root, not next to the
           # binary, so pass it explicitly instead of relying on the default path.
           ICU=$(find art -name icudtl.dat -type f | head -1)

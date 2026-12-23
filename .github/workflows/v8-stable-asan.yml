@@ -21,8 +21,8 @@ env:
   PRIMARY_REV: ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
   PRIMARY_VERSION: 15.9.128.73
   CHROME_STABLE: 159.0.8154.112
-  SECONDARY_REV: ad0155d108f066b65cc1a87105f33f7c9e10adc0
-  SECONDARY_VERSION: 16.1.169.4
+  SECONDARY_REV: a4ab7dacbf09da8149be0120f757071c0684c9c6
+  SECONDARY_VERSION: 16.1.169.5
   GN_ARGS: 'is_debug=false is_asan=true symbol_level=1 target_cpu="x64" v8_enable_backtrace=true dcheck_always_on=false v8_enable_sandbox=true v8_enable_pointer_compression=true is_component_build=false use_thin_lto=false cc_wrapper="ccache"'
 
 permissions:
@@ -41,8 +41,8 @@ jobs:
             rev: ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
             version: 15.9.128.73
           - name: v8-16.1
-            rev: ad0155d108f066b65cc1a87105f33f7c9e10adc0
-            version: 16.1.169.4
+            rev: a4ab7dacbf09da8149be0120f757071c0684c9c6
+            version: 16.1.169.5
     env:
       V8_REV: ${{ matrix.rev }}
       V8_VERSION: ${{ matrix.version }}

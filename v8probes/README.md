@@ -1,0 +1,102 @@
+# v8probes
+
+Probes for the V8 d8 line. Each file runs in its own d8 process against a pinned
+build, and the workflow records one RESULTS line per file:
+
+    <file>  exit=<code>  verdict=<pass|asan|mismatch|no-crash-nonzero>  flags=<flags>
+
+`verdict=mismatch` comes from a marker line at the start of a line:
+`CANARY-`, `NATURAL-MISCOMPILE-` or `CANDIDATE-`. Silence means the probe agreed
+with its reference. A non-zero exit with no marker is reported as
+`no-crash-nonzero` so it cannot be mistaken for a pass.
+
+Pins: primary `ac27cdef9f6b34eb0df0842974001cc4fcca4dbc` (V8 15.9.128.73, Chrome
+Stable 159.0.8154.112) and secondary `a4ab7dacbf09da8149be0120f757071c0684c9c6`
+(V8 16.1.169.5, branch-heads/16.1). Every binary prints its own provenance line
+(`[pin] provenance: rev=...;args=...;san=asan;v8=...`) and the probe-only workflow
+refuses to run if the revision does not match what the dispatch expected.
+
+## Controls
+
+- `00-smoke.js` - the binary runs and prints the provenance line.
+- `10-canary-592586831.js` - positive control: V8 bug 592586831 (JSToObject
+  TypeGuard), fixed upstream on main and cherry-picked to M160. Crashes the
+  primary pin (exit 139) and passes on the secondary. Needs
+  `--allow-natives-syntax` for forced optimization, so it validates the harness
+  and the two-revision differential, not reachability.
+- `11-canary-592586831-natural.js` - the same shape driven only by ordinary
+  warmup, no flags. Clean on both pins: a canary is not a reachability proof.
+- `20-canary-595127904.js`, `21-canary-595127904-maglev.js` - a second upstream
+  fix whose absence at the pin does not reproduce: a fix merged to 16.x can
+  address a bug introduced after the 15.9 branch point.
+
+## Self-checking candidates
+
+Each compares an optimized path against a reference computed a different way and
+prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pins.
+
+- `50-cand-batch1.js` - imul/bitwise vs BigInt, float index arithmetic vs a BigInt
+  bounds check, string charCodeAt/codePointAt/slice vs a code-unit array,
+  typed-array vs DataView on the same buffer, Map/Set SameValueZero vs a list
+  model, sort multiset and order via exact bit-pattern fingerprints.
+- `51-cand-batch2.js` - forEach/map/filter whose callback grows the receiver,
+  join with a mutating toString, regexp execAll/replace/sticky, for-in while the
+  object is mutated (including dictionary mode), index normalization at 2^31 and
+  2^32-1.
+- `53-cand-mutation-attack.js` - crash checks: sort comparator that empties,
+  grows, dictionary-modes, kind-flips or holes the array; forEach/map/join that
+  truncate; splice/concat/slice whose valueOf or getter mutates the receiver.
+- `54-cand-dataview-rab.js` - DataView byteLength and data pointer across a
+  resize of a resizable ArrayBuffer (Maglev records both as constant known
+  properties when --track-array-buffer-views is off).
+- `55-cand-detach-midbuiltin.js` - detaching or resizing a buffer from a valueOf
+  that runs in the middle of a builtin (typed array set/fill/subarray, DataView
+  accessor, ArrayBuffer slice, copyWithin, indexOf/lastIndexOf, padStart).
+- `56`, `57`, `58` - a holey element load and `in` after an index appears on
+  Array.prototype by assignment, by defineProperty, and by setPrototypeOf.
+- `59-cand-array-species.js` - slice/concat after Array.prototype.constructor is
+  replaced.
+- `60-cand-array-iterator.js` - spread and for-of after
+  Array.prototype[Symbol.iterator] is replaced.
+- `62`, `63`, `64` - charCodeAt, substring and indexOf after the method itself is
+  replaced on String.prototype.
+- `65`, `66` - includes/indexOf/lastIndexOf after an index appears on
+  Array.prototype by assignment and by defineProperty.
+
+One mutation path per file on purpose: protectors are per-isolate, so the first
+invalidation would mask every later case in the same process.
+
+## Differential fingerprints
+
+- `52-fp-batch1.js` - prints `FP-<n>=<value>` for 55 behaviors instead of a
+  verdict, so the same probe can run on both pins and the two published logs can
+  be diffed. Identical on both pins except the provenance header. Note the limit:
+  a differential only shows where the newer revision changed behavior, and a
+  change that came from a bug fix is a bug upstream already knows about, so this
+  classifies hits rather than finding them.
+
+## What has been ruled out at the pin
+
+- The 15.9 pin contains 592586831 (fix absent, reproduces) and not 595127904 as a
+  live bug (fix absent, clean) - so "the fix is absent" says nothing on its own.
+- Maglev clears known node aspects on any call; the only exempt builtin is
+  CloneFastJSArray, which runs no user code. The DataView/RAB precondition gap is
+  covered by that invalidation, not by a guard.
+- The keyed-property cache is cleared on any tagged element store
+  (PreservesTaggedKeyedProperties covers only double-array stores and
+  elements-kind transitions).
+- NoElements, ArraySpecies, ArrayIterator and the string-method reductions are
+  invalidated by every mutation path probed here.
+- Known and not chased: patching RegExp.prototype[Symbol.species] does not make
+  @@split construct the species splitter. Results stay correct, so it is a
+  correctness deviation, not a memory-safety bug.
+
+## Rules
+
+- A disagreement is a candidate, not a finding. A candidate is not a finding until
+  it reproduces on both pins and is shown reachable without
+  `--allow-natives-syntax`.
+- Verify every probe in a second V8 first. Four of my own probe bugs were caught
+  that way, one of which would have printed a false mismatch.
+- GitHub runs `run:` steps with `bash -e`: a pipeline whose reader exits early
+  needs `|| true`, and a probe loop needs `set +e`.

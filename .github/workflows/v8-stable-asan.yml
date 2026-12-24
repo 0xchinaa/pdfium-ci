@@ -23,6 +23,11 @@ env:
   CHROME_STABLE: 159.0.8154.112
   SECONDARY_REV: a4ab7dacbf09da8149be0120f757071c0684c9c6
   SECONDARY_VERSION: 16.1.169.5
+  # Pin dates travel with the revisions so a published verdict says when each
+  # pin was taken. The secondary pin tracks branch-heads/16.1 on a weekly
+  # cadence (or sooner when a candidate needs re-testing), not on every patch.
+  PRIMARY_PIN_DATE: '2026-12-17'
+  SECONDARY_PIN_DATE: '2026-12-23'
   GN_ARGS: 'is_debug=false is_asan=true symbol_level=1 target_cpu="x64" v8_enable_backtrace=true dcheck_always_on=false v8_enable_sandbox=true v8_enable_pointer_compression=true is_component_build=false use_thin_lto=false cc_wrapper="ccache"'
 
 permissions:
@@ -322,6 +327,8 @@ jobs:
             echo "primary_version=$PRIMARY_VERSION"
             echo "secondary_rev=$SECONDARY_REV"
             echo "secondary_version=$SECONDARY_VERSION"
+            echo "primary_pin_date=$PRIMARY_PIN_DATE"
+            echo "secondary_pin_date=$SECONDARY_PIN_DATE"
             echo "chrome_stable=$CHROME_STABLE"
             echo "gn_args=$GN_ARGS"
             echo "runner=${{ runner.os }}"

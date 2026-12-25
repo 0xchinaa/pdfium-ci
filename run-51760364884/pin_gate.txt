@@ -1,0 +1,6 @@
+pin_gate=OK
+v8_rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
+v8_subject=Version 15.9.128.73
+chrome_stable=159.0.8154.112
+expected_v8_version=15.9.128.73
+version_gate=OK (15.9.128.73)

@@ -1,0 +1,26 @@
+00-smoke.js                                  exit=0     verdict=pass flags=--allow-natives-syntax
+10-canary-592586831.js                       exit=139   verdict=mismatch flags=--allow-natives-syntax
+11-canary-592586831-natural.js               exit=0     verdict=pass flags=
+20-canary-595127904.js                       exit=0     verdict=pass flags=--allow-natives-syntax --turbolev
+21-canary-595127904-maglev.js                exit=0     verdict=pass flags=--allow-natives-syntax
+50-cand-batch1.js                            exit=0     verdict=pass flags=
+51-cand-batch2.js                            exit=0     verdict=pass flags=
+52-fp-batch1.js                              exit=0     verdict=pass flags=
+53-cand-mutation-attack.js                   exit=0     verdict=pass flags=
+54-cand-dataview-rab.js                      exit=0     verdict=pass flags=
+55-cand-detach-midbuiltin.js                 exit=0     verdict=pass flags=
+56-cand-prototype-elements-assign.js         exit=0     verdict=pass flags=
+57-cand-prototype-elements-defineproperty.js exit=0     verdict=pass flags=
+58-cand-prototype-elements-setproto.js       exit=0     verdict=pass flags=
+59-cand-array-species.js                     exit=0     verdict=pass flags=
+60-cand-array-iterator.js                    exit=0     verdict=pass flags=
+62-cand-string-charcodeat.js                 exit=0     verdict=pass flags=
+63-cand-string-substring.js                  exit=0     verdict=pass flags=
+64-cand-string-indexof.js                    exit=0     verdict=pass flags=
+65-cand-search-prototype-assign.js           exit=0     verdict=pass flags=
+66-cand-search-prototype-defineproperty.js   exit=0     verdict=pass flags=
+67-cand-iteration-mutation.js                exit=0     verdict=pass flags=
+68-cand-sort-comparator-mutation.js          exit=0     verdict=pass flags=
+69-cand-map-species-ctor.js                  exit=0     verdict=pass flags=
+70-cand-proxy-keys-refresh.js                exit=0     verdict=pass flags=
+probe_files=25

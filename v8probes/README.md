@@ -11,8 +11,14 @@ with its reference. A non-zero exit with no marker is reported as
 `no-crash-nonzero` so it cannot be mistaken for a pass.
 
 Pins: primary `ac27cdef9f6b34eb0df0842974001cc4fcca4dbc` (V8 15.9.128.73, Chrome
-Stable 159.0.8154.112) and secondary `a4ab7dacbf09da8149be0120f757071c0684c9c6`
-(V8 16.1.169.5, branch-heads/16.1). Every binary prints its own provenance line
+Stable 159.0.8154.112, pinned 2026-12-17) and secondary
+`a4ab7dacbf09da8149be0120f757071c0684c9c6` (V8 16.1.169.5, branch-heads/16.1,
+pinned 2026-12-23). The secondary pin tracks branch-heads/16.1 on a weekly
+cadence, or sooner when a candidate needs re-testing against newer code: that
+branch takes a patch release every day or two and rebuilding both legs for
+each one costs 75 minutes to learn nothing. The pin dates are recorded in the
+workflow env and echoed into every published meta.txt, so a verdict names the
+pair it covered and when each pin was taken. Every binary prints its own provenance line
 (`[pin] provenance: rev=...;args=...;san=asan;v8=...`) and the probe-only workflow
 refuses to run if the revision does not match what the dispatch expected.
 
@@ -62,6 +68,12 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   replaced on String.prototype.
 - `65`, `66` - includes/indexOf/lastIndexOf after an index appears on
   Array.prototype by assignment and by defineProperty.
+- `67-cand-iteration-mutation.js` - the iteration reducers (forEach, reduce,
+  some, every, find, findLast, map, filter) with a callback that truncates,
+  grows, kind-flips or dictionary-modes the receiver mid-loop; asserts the
+  captured-length behaviour, callback counts, map's result length and a crash
+  check. Reading the reducer first explains why this holds: SafeLoadElement
+  re-loads the length and bounds-checks each index after the callback.
 
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.

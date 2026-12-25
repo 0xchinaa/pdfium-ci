@@ -1,0 +1,14 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+DET-ta-set-offset-detach=threw:TypeError
+DET-ta-fill-start-detach=threw:TypeError
+DET-ta-subarray-detach=threw:TypeError
+DET-dataview-offset-detach=threw:TypeError
+DET-ab-slice-detach=threw:TypeError
+DET-copywithin-shrink=ok:len=4
+DET-fill-grow=ok:len=2000
+DET-indexof-mutate=ok:idx=-1
+DET-lastindexof-mutate=ok:idx=5
+DET-splice-kindflip=ok:removed=10 len=1990
+DET-ta-set-resize=ok:no-throw
+DET-string-pad-valueof=ok:pad=yyyx

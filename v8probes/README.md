@@ -100,6 +100,17 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   without the RangeError the spec requires (it writes nothing), which is the same
   class as probe 72 - a correctness deviation, not memory safety.
 
+- `75-cand-typedarray-change-by-copy.js` - `with`, `toSorted`, `toReversed` on a
+  typed array, and `with`/`toSorted`/`toSpliced` on an ordinary array, where the
+  index/start conversion, the value conversion or the sort comparator detaches or
+  shrinks the buffer mid-call. Typed arrays have no `toSpliced`, so the splice-shaped
+  case belongs to `Array.prototype`. Clean on the primary pin (run 51926021985),
+  ASAN clean. The receiver's captured length is honoured, out-of-range reads come
+  back as 0, and `with` throws the RangeError the spec requires once the buffer is
+  detached. One benign differential recorded: the pin's sort calls the comparator
+  8 times where Node 22 calls it 4, with the same result - an implementation change
+  in sort, not a memory-safety difference.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

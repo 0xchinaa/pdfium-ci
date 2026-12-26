@@ -111,6 +111,26 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   8 times where Node 22 calls it 4, with the same result - an implementation change
   in sort, not a memory-safety difference.
 
+- `76-cand-groupby-mutation.js` - Object.groupBy, Map.groupBy and Array.from with a
+  callback that truncates, grows or dictionary-modes the source. Clean on the primary
+  pin (run 51942754810), ASAN clean, every observed line identical to Node 22. Two
+  behaviours recorded, both correctness only: groupBy stops early when the source is
+  truncated mid-iteration instead of honouring the length it captured, and it chases
+  a source the callback grows (104 calls on a 4-element array) instead of stopping at
+  the captured length. In-bounds throughout.
+- `77-cand-iterator-helper-mutation.js` - Iterator.prototype map/filter/take/drop/
+  flatMap over an array or typed-array iterator whose source is truncated, grown,
+  dictionary-moded, detached or resized between next() calls. Clean on the primary
+  pin (run 51942754810), ASAN clean, identical to Node. The array iterator re-checks
+  the current length on every next(), a detached buffer makes next() throw TypeError
+  rather than read freed memory, and a shrunk resizable buffer ends iteration at the
+  new length.
+- `78-cand-at-flat-findlast-mutation.js` - findLast/findLastIndex walking backwards
+  while the callback truncates or dictionary-modes the receiver, `at` with an index
+  conversion that shrinks or detaches the receiver (array and typed array), flat and
+  flatMap with a mutating callback or a deleting getter, and replaceAll driven through
+  a @@replace getter on the pattern (including one that throws).
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 
@@ -169,3 +189,9 @@ invalidation would mask every later case in the same process.
   exactly that for probe 72.
 - GitHub runs `run:` steps with `bash -e`: a pipeline whose reader exits early
   needs `|| true`, and a probe loop needs `set +e`.
+- Never upload a file whose text came out of a web-page reader: it normalizes
+  indentation and a workflow YAML stops parsing. Fetch the byte-exact file with
+  curl, patch it, assert `yaml.safe_load` parses it, diff to confirm only the
+  intended lines changed, upload, then verify the live blob through the GitHub
+  contents API - raw.githubusercontent served a stale copy for minutes and nearly
+  hid a break.

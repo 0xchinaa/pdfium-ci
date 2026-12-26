@@ -68,6 +68,18 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   replaced on String.prototype.
 - `65`, `66` - includes/indexOf/lastIndexOf after an index appears on
   Array.prototype by assignment and by defineProperty.
+- `69-cand-map-species-ctor.js` - map/filter after `Array[Symbol.species]` is
+  replaced. The reduced map builds its result from the native context's Array
+  constructor under a dependency on the ArraySpeciesProtector, so the replacement
+  must deoptimize it. (Probe 59 covers the other lookup, `Array.prototype.constructor`.)
+- `70-cand-proxy-keys-refresh.js` - Object.keys/values/entries and for-in over a
+  Proxy whose `ownKeys` trap returns a different key set on each call: every call
+  must reflect the trap, never a snapshot cached during warmup.
+- `71-cand-typedarray-length-mutation.js` - typed-array builtins whose index or
+  offset argument resizes the buffer under the view (set/fill/copyWithin/subarray
+  plus the reducers). A typed array's length can change mid-call in a way a
+  JSArray's cannot, so this checks reads and writes against the current backing
+  store.
 - `67-cand-iteration-mutation.js` - the iteration reducers (forEach, reduce,
   some, every, find, findLast, map, filter) with a callback that truncates,
   grows, kind-flips or dictionary-modes the receiver mid-loop; asserts the
@@ -77,6 +89,23 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
 
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
+
+## Observations (behaviour that is not a finding)
+
+- `72-obs-copywithin-shrink.js` - `%TypedArray%.prototype.copyWithin` where the
+  target argument's `valueOf` shrinks the resizable ArrayBuffer under the view.
+  The engine captures `len` before the conversions, then copies from indices that
+  are now past the new length and stores the stale in-view bytes instead of the 0
+  the spec requires. Reproduces identically in Node 22 and on the primary pin;
+  in-bounds, ASAN clean, so a correctness deviation, not memory safety. Written up in the line's
+  NOTES.md ("Observation 1").
+- `73-obs-rab-grow-zeroing.js` - the follow-up that decides whether the above
+  could disclose anything: does growing a resizable ArrayBuffer expose zeroed
+  bytes (ES2024 25.1.5.4 requires it)? Covers a fresh grow, grow after
+  write/shrink, grow to a different size than before, the copyWithin shape after
+  a write/shrink/grow cycle, the DataView path and a view that existed across the
+  shrink. All zeroed on the primary pin (run 51924913627) and in Node 22, so the
+  stale bytes in probe 72 are in-view bytes, not a readable tail.
 
 ## Differential fingerprints
 
@@ -108,7 +137,11 @@ invalidation would mask every later case in the same process.
 - A disagreement is a candidate, not a finding. A candidate is not a finding until
   it reproduces on both pins and is shown reachable without
   `--allow-natives-syntax`.
-- Verify every probe in a second V8 first. Four of my own probe bugs were caught
-  that way, one of which would have printed a false mismatch.
+- Verify every probe in a second V8 first (`global.print=console.log` under node).
+  Five of my own probe bugs were caught that way, one of which would have printed
+  a false mismatch.
+- A behaviour difference is an observation, not a candidate. It becomes a candidate
+  only if it can reach memory the program should not see; probe 73 exists to settle
+  exactly that for probe 72.
 - GitHub runs `run:` steps with `bash -e`: a pipeline whose reader exits early
   needs `|| true`, and a probe loop needs `set +e`.

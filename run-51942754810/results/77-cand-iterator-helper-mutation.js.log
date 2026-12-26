@@ -1,0 +1,10 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-A values.map truncate calls=3 out=[1,2,3]
+OBS-B values.map grow calls=10 len=10 last=105
+OBS-C values.map dictionary len=8 out=[1,2,-1,-1,-1,-1,-1,-1]
+OBS-D filter truncate len=2
+OBS-E flatMap calls=4 len=4
+OBS-F detached next threw=TypeError done=n/a
+OBS-G resizable shrink seen=[1,2,3,4]
+77-ok

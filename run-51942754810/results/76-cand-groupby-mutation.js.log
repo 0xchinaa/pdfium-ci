@@ -1,0 +1,10 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-A groupBy truncate early=2 late=1 receiver=1
+OBS-B groupBy grow calls=104 group=104
+OBS-C groupBy dictionary first=1 rest=7
+OBS-D Map.groupBy total elements=3
+OBS-E Array.from truncate len=3 out=[0,1,2]
+OBS-F Array.from arraylike len=5 out=[1,2,3,4,5]
+OBS-G Array.from dictionary calls=10 len=10
+76-ok

@@ -1,0 +1,8 @@
+[pin] provenance: rev=a4ab7dacbf09da8149be0120f757071c0684c9c6;args=e1ad0eb789db77cc;san=asan;v8=16.1.169.5
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-A len=8 bytes=5,6,7,8,5,6,7,8
+OBS-B len=4 bytes=3,4,3,4
+OBS-C len=8 bytes=3,4,5,6,5,6,7,8
+OBS-D len=32 bytes=5,6,7,8,9,10,11,12
+OBS-E len=4 bytes=9,9,9,9
+OBS-F threw=TypeError

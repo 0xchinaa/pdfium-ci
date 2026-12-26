@@ -1,0 +1,11 @@
+[pin] provenance: rev=a4ab7dacbf09da8149be0120f757071c0684c9c6;args=e1ad0eb789db77cc;san=asan;v8=16.1.169.5
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-A with(index) threw=RangeError produced=no
+OBS-B with(value) threw=RangeError produced=no
+OBS-C with(shrink) threw=null produced=len16
+OBS-D toSorted(detach) threw=null calls=32 produced=len16
+OBS-E toSorted(shrink) threw=null calls=32 produced=len16
+OBS-F array toSpliced out=[1,9,null,null] receiverLength=2
+OBS-G array toSorted out=[1,2,3,4,5] calls=8
+OBS-I array with out=[9,2,null,null]
+75-ok

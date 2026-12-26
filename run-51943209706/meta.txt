@@ -1,0 +1,16 @@
+run_id=51943209706
+workflow_sha=1931d832d981b83ce0593e025ef3747f8dd7cfd7
+note=weekly secondary pin refresh: 16.1.169.6 (87117c2d)
+tested_rev=a4ab7dacbf09da8149be0120f757071c0684c9c6
+tested_version=16.1.169.5
+tested_label=v8-16.1
+primary_rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
+primary_version=15.9.128.73
+secondary_rev=87117c2d8812bb59a022b39a20c7c8702b258061
+secondary_version=16.1.169.6
+primary_pin_date=2026-12-17
+secondary_pin_date=2026-12-26
+chrome_stable=159.0.8154.112
+gn_args=is_debug=false is_asan=true symbol_level=1 target_cpu="x64" v8_enable_backtrace=true dcheck_always_on=false v8_enable_sandbox=true v8_enable_pointer_compression=true is_component_build=false use_thin_lto=false cc_wrapper="ccache"
+runner=Linux
+published_at=2026-12-26T11:56:50Z

@@ -1,0 +1,6 @@
+[pin] provenance: rev=a4ab7dacbf09da8149be0120f757071c0684c9c6;args=e1ad0eb789db77cc;san=asan;v8=16.1.169.5
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+canary: observed=2147483646 expected=2147483646
+canary: size=undefined expected=undefined
+canary: done
+canary: promise settled

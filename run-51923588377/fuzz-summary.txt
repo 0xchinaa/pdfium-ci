@@ -1,0 +1,13 @@
+fuzz_mode=plain
+== v8_simple_parser_fuzzer (plain mutation loop, 300s) ==
+v8_simple_parser_fuzzer iterations=4175
+== v8_simple_regexp_fuzzer (plain mutation loop, 300s) ==
+v8_simple_regexp_fuzzer iterations=4081
+== v8_simple_json_fuzzer (plain mutation loop, 300s) ==
+v8_simple_json_fuzzer iterations=4174
+== artifacts ==
+total 12
+drwxr-xr-x  2 runner runner 4096 Dec 26 10:01 .
+drwxr-x--- 18 runner runner 4096 Dec 26 10:01 ..
+-rw-r--r--  1 runner runner   12 Dec 26 10:16 in.js
+-rw-r--r--  1 runner runner    0 Dec 26 10:16 last.log

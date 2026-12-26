@@ -46,13 +46,33 @@ jobs:
             rev: ac27cdef9f6b34eb0df0842974001cc4fcca4dbc
             version: 15.9.128.73
           - name: v8-16.1
-            rev: a4ab7dacbf09da8149be0120f757071c0684c9c6
-            version: 16.1.169.5
+            rev: 87117c2d8812bb59a022b39a20c7c8702b258061
+            version: 16.1.169.6
     env:
       V8_REV: ${{ matrix.rev }}
       V8_VERSION: ${{ matrix.version }}
 
     steps:
+      - name: Pin consistency gate
+        run: |
+          set -euo pipefail
+          # The matrix carries the revision as a literal because matrix values cannot
+          # read env, so the pin lives in two places. This gate refuses to build when
+          # they disagree, so a published meta.txt can never name a secondary revision
+          # the binary was not built from.
+          if [ "${{ matrix.name }}" = "stable159" ]; then
+            want="$PRIMARY_REV"; wantver="$PRIMARY_VERSION"
+          else
+            want="$SECONDARY_REV"; wantver="$SECONDARY_VERSION"
+          fi
+          echo "matrix_rev=${{ matrix.rev }} pin_rev=$want"
+          if [ "${{ matrix.rev }}" != "$want" ]; then
+            echo "::error::matrix rev ${{ matrix.rev }} does not match the pin env $want"; exit 1
+          fi
+          if [ "${{ matrix.version }}" != "$wantver" ]; then
+            echo "::error::matrix version ${{ matrix.version }} does not match the pin env $wantver"; exit 1
+          fi
+
       - name: Check out this repository (for v8probes/)
         uses: actions/checkout@v4
 

@@ -87,6 +87,19 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   check. Reading the reducer first explains why this holds: SafeLoadElement
   re-loads the length and bounds-checks each index after the callback.
 
+- `74-cand-typedarray-transfer-reducers.js` - detaching the backing store from
+  inside a typed-array builtin with `ArrayBuffer.prototype.transfer` /
+  `transferToFixedLength`, rather than resizing it. Covers every reducer with a
+  detaching callback, sort with a detaching comparator, `set` with a source-length
+  getter that transfers the target's buffer, and a DataView on a transferred-away
+  buffer. The reducers keep honouring the length they captured, read `undefined`
+  after the detach and write into a result of the captured length; the transferred
+  store is never written through the detached view. Clean on the primary pin
+  (run 51925526925), ASAN clean, identical to Node 22. One observation recorded
+  there: `set` on a target that is detached by the source-length getter returns
+  without the RangeError the spec requires (it writes nothing), which is the same
+  class as probe 72 - a correctness deviation, not memory safety.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

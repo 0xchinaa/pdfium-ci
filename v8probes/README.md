@@ -131,6 +131,15 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   flatMap with a mutating callback or a deleting getter, and replaceAll driven through
   a @@replace getter on the pattern (including one that throws).
 
+- `79-cand-grow-realloc-midbuiltin.js` - the grow direction, which is the one that
+  forces the backing store to be reallocated, so a pointer or length captured before
+  the user code points into freed memory rather than merely past a shorter end.
+  Covers typed-array set/copyWithin/fill with a getter or value conversion that
+  resizes a resizable buffer upward, sort with a comparator that does the same, a
+  length-tracking subarray view created before the grow, ArrayBuffer.prototype.slice
+  across a grow between its two conversions, and Array.prototype.sort whose comparator
+  pushes the array into new capacity.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 
@@ -189,6 +198,11 @@ invalidation would mask every later case in the same process.
   exactly that for probe 72.
 - GitHub runs `run:` steps with `bash -e`: a pipeline whose reader exits early
   needs `|| true`, and a probe loop needs `set +e`.
+- The pin lives in two places in `v8-stable-asan.yml`: the `env` block and the
+  `strategy.matrix.include` literals, because a matrix value cannot read `env`. They
+  must move together; the `Pin consistency gate` step fails the build when they
+  disagree, which is what stopped a refresh from publishing a meta.txt naming a
+  revision the binary was not built from.
 - Never upload a file whose text came out of a web-page reader: it normalizes
   indentation and a workflow YAML stops parsing. Fetch the byte-exact file with
   curl, patch it, assert `yaml.safe_load` parses it, diff to confirm only the

@@ -140,6 +140,17 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   across a grow between its two conversions, and Array.prototype.sort whose comparator
   pushes the array into new capacity.
 
+- `80-cand-jit-grow-realloc.js` - the grow direction through optimized code rather
+  than a builtin: a store whose value expression grows the buffer, a loop bounded by
+  `ta.length` whose body calls back into code that grows it, the same for a plain
+  JSArray grown into new capacity, a DataView store whose offset conversion grows the
+  buffer, a load after a grow in the same optimized function, and the loop shape where
+  the grow happens inside a helper the engine may have inlined during warmup.
+- `81-cand-jit-stale-view.js` - an optimized function that keeps a typed-array element
+  access across a change to its backing store made in another frame: a grow, a detach,
+  or a second view on the reallocated store. This is the use-after-free shape - a
+  read of freed memory, or a write into a store that now belongs to another buffer.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

@@ -151,6 +151,13 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   or a second view on the reallocated store. This is the use-after-free shape - a
   read of freed memory, or a write into a store that now belongs to another buffer.
 
+- `82-cand-regexp-flags-mutation.js` - first probe on the RegExp / string-builtin
+  surface, opened after the typed-array thread was closed as negative. Covers own
+  `global`/`sticky`/`unicode` accessors on a RegExp instance that flip on every read,
+  `exec` returning an array-like whose getters mutate `lastIndex`, a 20000-deep cons
+  string sliced and then matched, `split`'s limit conversion mutating the regexp, and
+  `Symbol.species` on a RegExp subclass driven through `split`.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

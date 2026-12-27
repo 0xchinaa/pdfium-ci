@@ -1,0 +1,11 @@
+is_debug = false
+is_asan = true
+symbol_level = 1
+target_cpu = "x64"
+v8_enable_backtrace = true
+dcheck_always_on = false
+v8_enable_sandbox = true
+v8_enable_pointer_compression = true
+is_component_build = false
+use_thin_lto = false
+cc_wrapper = "ccache"

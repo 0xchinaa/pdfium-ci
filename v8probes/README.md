@@ -158,6 +158,17 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   string sliced and then matched, `split`'s limit conversion mutating the regexp, and
   `Symbol.species` on a RegExp subclass driven through `split`.
 
+- `83-cand-regexp-reentrancy.js` - second RegExp probe: `matchAll` driven by an
+  `exec` installed on the species-constructed clone that advances `lastIndex` by two,
+  by zero, and backwards (one exec call per iteration, no run past the subject); a
+  replacement function that re-enters `replace` on the same regexp and subject; a
+  getter-only `@@replace`/`@@match` read exactly once per operation; case-insensitive
+  and unicode matching across a 5000-deep sliced cons string against the flattened
+  equivalent; a `split` limit conversion that throws, followed by a working split; and
+  a `split` with a limit of 1e9 over 1001 parts. Also records that an own `exec` on the
+  original regexp is never consulted by `matchAll`, because the iterator runs on the
+  species clone.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

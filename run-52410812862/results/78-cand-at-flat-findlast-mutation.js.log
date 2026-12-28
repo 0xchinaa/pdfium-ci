@@ -1,0 +1,14 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-A findLast truncate calls=8 indices=[7,6,5,4,3,2,1,0]
+OBS-A2 findLastIndex truncate calls=8 result=-1
+OBS-B findLastIndex dictionary calls=8
+OBS-C array at after shrink=undefined length=2
+OBS-C2 typedarray at after shrink=undefined
+OBS-C3 typedarray at after detach value=undefined threw=null
+OBS-D flatMap truncate calls=3 len=3 out=[1,2,3]
+OBS-D2 flat holey out=[1,2,3]
+OBS-E replaceAll getterCalls=1 out=X3
+OBS-F replaceAll toString calls=1 out=bbb
+OBS-F2 replaceAll regexp offsets=012 lastIndex=0
+78-ok

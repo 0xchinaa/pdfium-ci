@@ -169,6 +169,14 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   original regexp is never consulted by `matchAll`, because the iterator runs on the
   species clone.
 
+- `84-cand-string-length-limits.js` - length arithmetic in the string builtins:
+  repeat/padStart/padEnd with counts at 2^31, 2^32 and MAX_SAFE_INTEGER (all must
+  throw RangeError before allocating), the same counts arriving from a valueOf, a
+  throwing valueOf and a throwing normalize form argument followed by a working
+  normalize, localeCompare and normalize reading their argument once, a regexp with
+  500 capture groups replaced through a function that mutates the match array, and a
+  replacement function returning a 1 MiB string per match.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

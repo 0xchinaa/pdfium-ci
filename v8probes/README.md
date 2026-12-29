@@ -195,6 +195,15 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   a view sampled between four successive grows is detached in every era except the
   newest, which holds its own write.
 
+- `87-cand-gc-during-iteration.js` - first probe on the GC / weak-reference surface,
+  using the `gc()` the harness exposes. A WeakRef to an element the loop is iterating
+  must not read as undefined while the receiver is strongly reachable even when the
+  callback collects; a FinalizationRegistry cleanup triggered inside a builtin runs at
+  most once per registration; WeakMap entries for objects created in a callback are
+  readable while held; deleting from a Map while iterating it with a collection in the
+  middle terminates with the right size; and sort with a comparator that allocates and
+  collects keeps every element.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

@@ -177,6 +177,16 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   500 capture groups replaced through a function that mutates the match array, and a
   replacement function returning a 1 MiB string per match.
 
+- `85-cand-wasm-grow-stale-view.js` - first probe on the Wasm-to-JS boundary. The
+  module is built by hand in the probe (no toolchain on the runner): one imported
+  function, one exported function, one memory with min 1 / max 100 pages. A grow from
+  inside the imported JS function replaces the memory buffer, so a Uint8Array and a
+  DataView taken before the grow are stale. Checks that the old view is detached
+  (length 0, reads undefined, writes inert and absent from the new store), that the
+  stale DataView throws TypeError, that Wasm's own stores after the grow land in the
+  new buffer at the right offsets, and that a shared memory grown with Atomics keeps
+  its value.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

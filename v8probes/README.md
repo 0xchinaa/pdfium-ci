@@ -187,6 +187,14 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   new buffer at the right offsets, and that a shared memory grown with Atomics keeps
   its value.
 
+- `86-cand-wasm-trap-grow.js` - second Wasm-boundary probe. A module with two imports
+  (grow, boom) and two exported functions, built by hand. Checks that an exception
+  thrown by an import unwinds through Wasm and leaves Wasm and its memory usable; that
+  a grow followed by a throw still takes effect and detaches the old view; that a store
+  above the pre-grow 64 KiB boundary in the next call lands in the new buffer; and that
+  a view sampled between four successive grows is detached in every era except the
+  newest, which holds its own write.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

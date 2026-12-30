@@ -213,6 +213,17 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   V8 leaves to the scheduler (when a finalizer runs, when an unreachable object is
   actually reclaimed) are printed as observations rather than asserted.
 
+- `89-cand-gc-finalizers-microtask.js` - third GC probe, and the attempt to reach the
+  finalizer path without natives syntax: registration, unregister and collection all
+  happen inside a promise chain so the engine reaches a microtask checkpoint. It records
+  how many cleanups arrive by the time the verdict prints, checks that an unregistered
+  target never appears and that the count never exceeds the registrations, and covers a
+  WeakRef created in a Proxy trap during a builtin, an iterator that allocates and
+  collects on every next(), and a WeakRef to a Wasm memory's pre-grow ArrayBuffer (which
+  stays alive but detached). A cleanup that throws is deliberately not tested: it
+  surfaces as an uncaught exception after the script ends and terminates the process,
+  which the harness would record as a crash that is not a V8 bug.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 
@@ -257,6 +268,15 @@ invalidation would mask every later case in the same process.
 - Known and not chased: patching RegExp.prototype[Symbol.species] does not make
   @@split construct the species splitter. Results stay correct, so it is a
   correctness deviation, not a memory-safety bug.
+
+## Known gaps
+
+- The FinalizationRegistry held-value path is not exercised. Cleanups arrive only after
+  the probe's own checkpoint, so probes 88 and 89 can register, unregister and observe
+  that no unregistered target ever fires, but not that a held value is delivered. Reaching
+  it would need `%PerformMicrotaskCheckpoint`, which no probe here uses.
+- A cleanup that throws terminates the process (seen in Node), so it is excluded from the
+  probes rather than reported as a crash.
 
 ## Rules
 

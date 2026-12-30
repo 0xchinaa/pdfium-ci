@@ -204,6 +204,15 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   middle terminates with the right size; and sort with a comparator that allocates and
   collects keeps every element.
 
+- `88-cand-gc-finalizers-generators.js` - second GC probe. FinalizationRegistry held
+  values with an unregistered target that must never produce a cleanup, a WeakRef to a
+  builtin's receiver while it lives only on the stack, a generator suspended across a
+  forced collection that resumes with its yielded object and a 10000-element local
+  intact, an async generator collecting between awaits, a WeakRef chain, and a
+  typed-array view used as a WeakMap key across the transfer of its buffer. The parts
+  V8 leaves to the scheduler (when a finalizer runs, when an unreachable object is
+  actually reclaimed) are printed as observations rather than asserted.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

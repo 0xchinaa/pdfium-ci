@@ -1,0 +1,9 @@
+[pin] provenance: rev=87117c2d8812bb59a022b39a20c7c8702b258061;args=e1ad0eb789db77cc;san=asan;v8=16.1.169.6
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-A load after grow tail=0 head=41 len=1048576
+OBS-B load after detach value=undefined threw=null len=0
+OBS-C store after detach threw=null leaked=-1 len=0
+OBS-D setLast after grow last=119 at63=17 len=4096
+OBS-E sumRange after grow sum=64 len=1024
+OBS-F load through old view after realloc value=92
+81-ok

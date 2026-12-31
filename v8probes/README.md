@@ -232,6 +232,12 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   working after a trap. The element segment needs the table's minimum to cover it, which
   is the kind of encoding mistake to expect when building modules by hand.
 
+- `91-cand-gc-proxy-keys.js` - fourth GC probe. A FinalizationRegistry whose held value
+  is itself a WeakRef (deref must be safe whether or not the payload survived), a Proxy
+  whose ownKeys and get traps allocate and collect during Object.keys, Object.assign,
+  JSON.stringify and for-in, a Proxy whose ownKeys returns a different key set on every
+  call, and a get trap that deletes keys mid-iteration.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

@@ -224,6 +224,14 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   surfaces as an uncaught exception after the script ends and terminates the process,
   which the harness would record as a crash that is not a V8 bug.
 
+- `90-cand-wasm-table-indirect.js` - third Wasm probe, the indirect call path. A table
+  of funcref (min 2, max 10) with an active element segment, and exported run/growTable.
+  Checks in-range call_indirect and its memory side effect, an index past the table end
+  trapping with RuntimeError, table.grow making null slots that trap when called,
+  WebAssembly.Table.set from JS redirecting a later indirect call, and the instance still
+  working after a trap. The element segment needs the table's minimum to cover it, which
+  is the kind of encoding mistake to expect when building modules by hand.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

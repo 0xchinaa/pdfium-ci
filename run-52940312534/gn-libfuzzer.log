@@ -1,0 +1,3 @@
+ERROR at //third_party/fuzztest/BUILD.gn:426:15: Unable to load "/home/runner/v8/v8/testing/libfuzzer/BUILD.gn".
+    deps += [ "//testing/libfuzzer:fuzzing_engine_no_main_core" ]
+              ^------------------------------------------------

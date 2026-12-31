@@ -1,0 +1,11 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-A set across grow grew=true threw=null len=1048576 head=64,71
+OBS-B copyWithin across grow threw=null len=1048576 src0=1 dst8=1 dst11=4 dst12=13
+OBS-C sort across grow calls=32 threw=null len=1048576
+OBS-D subarray tracking before=8 after=4088
+OBS-E slice across grow threw=null out=16
+OBS-F dataview across grow threw=null value=4
+OBS-G sort grow calls=31 len=4128 first=1 last=32
+OBS-H fill across grow threw=null len=1048576 b4=119 b11=119 b12=13
+79-ok

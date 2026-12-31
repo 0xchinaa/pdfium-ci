@@ -119,6 +119,16 @@ jobs:
             echo "::error::no fuzzer binary was produced (build exit $code)"
             exit 1
           fi
+          # Best effort fourth target, aligned with the Wasm-to-JS surface the probes
+          # cover. If this revision has no such target the build above is unaffected and
+          # the loop below skips it.
+          autoninja -C out/fuzz v8_simple_wasm_compile_fuzzer >> "$HOME/build_fuzz.log" 2>&1 \
+            || echo "wasm_compile_fuzzer unavailable in this revision"
+          if [ -x out/fuzz/v8_simple_wasm_compile_fuzzer ]; then
+            echo "wasm_compile_fuzzer=present"
+          else
+            echo "wasm_compile_fuzzer=absent"
+          fi
 
       - name: Seed corpora and fuzz
         run: |
@@ -132,6 +142,23 @@ jobs:
           find test/mjsunit -name '*.js' | head -50 | while read -r f; do cp "$f" "$HOME/corpus/regexp/" 2>/dev/null; done
           printf '{"a":[1,2,3],"b":{"c":true},"d":null}\n' > "$HOME/corpus/json/seed1.json"
           printf '[1,2,3,4,5]\n' > "$HOME/corpus/json/seed2.json"
+          # Wasm seeds: a bare header and a small module with a memory and an exported
+          # function, written as bytes so the mutator starts from valid modules.
+          mkdir -p "$HOME/corpus/wasm"
+          python3 - "$HOME/corpus/wasm" <<'PYSEED'
+          import sys
+          d = sys.argv[1]
+          open(d + '/header.wasm', 'wb').write(bytes([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]))
+          mod = bytes([
+            0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+            0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f,          # type: () -> i32
+            0x03, 0x02, 0x01, 0x00,                               # func 0 : type 0
+            0x05, 0x03, 0x01, 0x00, 0x01,                         # memory 1 page
+            0x07, 0x07, 0x01, 0x03, 0x72, 0x75, 0x6e, 0x00, 0x00, # export "run"
+            0x0a, 0x06, 0x01, 0x04, 0x00, 0x41, 0x2a, 0x0b        # code: i32.const 42
+          ])
+          open(d + '/small.wasm', 'wb').write(mod)
+          PYSEED
           # A scheduled run has no inputs, so fall back to the same default the
           # manual dispatch form uses.
           SECS="${{ github.event.inputs.seconds_per_target }}"
@@ -194,10 +221,16 @@ jobs:
             dumb_one v8_simple_parser_fuzzer "$HOME/corpus/js"
             dumb_one v8_simple_regexp_fuzzer "$HOME/corpus/regexp"
             dumb_one v8_simple_json_fuzzer "$HOME/corpus/json"
+            if [ -x out/fuzz/v8_simple_wasm_compile_fuzzer ]; then
+              dumb_one v8_simple_wasm_compile_fuzzer "$HOME/corpus/wasm"
+            fi
           else
             run_one v8_simple_parser_fuzzer "$HOME/corpus/js"
             run_one v8_simple_regexp_fuzzer "$HOME/corpus/regexp"
             run_one v8_simple_json_fuzzer "$HOME/corpus/json"
+            if [ -x out/fuzz/v8_simple_wasm_compile_fuzzer ]; then
+              run_one v8_simple_wasm_compile_fuzzer "$HOME/corpus/wasm"
+            fi
           fi
           echo "== artifacts ==" | tee -a "$HOME/fuzz-summary.txt"
           ls -la "$HOME/fuzzout" | tee -a "$HOME/fuzz-summary.txt"
@@ -211,7 +244,7 @@ jobs:
           BRANCH="fuzz-${{ github.run_id }}"
           DEST="$HOME/pub/run-${{ github.run_id }}"
           mkdir -p "$DEST"
-          for f in pin_gate.txt gn.log gn2.log fuzz_mode.txt args_fuzz.gn build_fuzz.log fuzz-summary.txt v8_simple_parser_fuzzer.log v8_simple_regexp_fuzzer.log v8_simple_json_fuzzer.log; do
+          for f in pin_gate.txt gn.log gn2.log fuzz_mode.txt args_fuzz.gn build_fuzz.log fuzz-summary.txt v8_simple_parser_fuzzer.log v8_simple_regexp_fuzzer.log v8_simple_json_fuzzer.log v8_simple_wasm_compile_fuzzer.log; do
             if [ -f "$HOME/$f" ]; then cp "$HOME/$f" "$DEST/"; fi
           done
           for f in "$HOME"/gn-*.log; do if [ -f "$f" ]; then cp "$f" "$DEST/"; fi; done

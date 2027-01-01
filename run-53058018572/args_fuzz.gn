@@ -1,0 +1,1 @@
+is_debug=false is_asan=true symbol_level=1 target_cpu="x64" v8_enable_sandbox=false use_libfuzzer=false

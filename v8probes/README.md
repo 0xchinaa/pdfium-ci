@@ -238,6 +238,16 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   JSON.stringify and for-in, a Proxy whose ownKeys returns a different key set on every
   call, and a get trap that deletes keys mid-iteration.
 
+- `92-cand-serialize-mutation.js` - first probe on the serialization surface. The
+  serializer walks the graph and runs user code for ordinary objects, so a getter can
+  detach, transfer or resize a buffer the same graph holds after its length was recorded.
+  Covers a getter that detaches (DataCloneError), one that shrinks a resizable buffer
+  (clone is a consistent snapshot of the shrunk buffer), a view over a buffer in the
+  transfer list, a cyclic graph with a resizable buffer, a getter that grows the array
+  being serialized (clone keeps the length it started with), and a detached buffer alone.
+  Uses structuredClone where it exists (Node, browsers) and d8's serialize/deserialize
+  otherwise, printing which path it took.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 
@@ -282,6 +292,13 @@ invalidation would mask every later case in the same process.
 - Known and not chased: patching RegExp.prototype[Symbol.species] does not make
   @@split construct the species splitter. Results stay correct, so it is a
   correctness deviation, not a memory-safety bug.
+
+## Fuzz lane
+
+Four targets, all in plain mutation mode with hand-written seeds: parser, regexp, json,
+and (since 2027-01-01) `v8_simple_wasm_compile_fuzzer`, which is built best-effort in a
+separate autoninja step so a missing target cannot break the other three. Verification
+run 53058018572: 4160 / 4138 / 4126 / 4150 iterations, no crashes.
 
 ## Known gaps
 

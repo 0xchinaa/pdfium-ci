@@ -248,6 +248,15 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   Uses structuredClone where it exists (Node, browsers) and d8's serialize/deserialize
   otherwise, printing which path it took.
 
+- `93-cand-intl-mutation.js` - first Intl probe, plus a discovery line for the shell.
+  Covers an options object whose getters change answer on every read, a value whose
+  valueOf mutates the options mid-format, ListFormat over an array a getter grows during
+  iteration, Collator on a 2000-deep cons rope against the flattened copy, a valueOf that
+  throws inside format followed by a working format, and a locale array mutated during
+  construction. Its first line records which serialization globals the shell has: the
+  pinned d8 has neither `serialize`/`deserialize` nor `structuredClone`, so probe 92 runs
+  as a documented skip there and its hypotheses are only exercised in Node.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

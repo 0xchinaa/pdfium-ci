@@ -1,0 +1,8 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-gc available=true
+OBS-H1 heldDerefs=0 heldCleared=0
+OBS-H2 keys=["a","b","c","d"] ownKeysCalls=4 getCalls=9 assign={"a":1,"b":2,"c":3,"d":4} json={"a":1,"b":2,"c":3,"d":4} forin=["a","b","c","d"]
+OBS-H3 calls=3 a=["k0","k1"] b=["k0","k1","k2"] c=["k0"]
+OBS-H4 forin=["x","z"] deleted=1 remaining=["x","z"]
+91-ok

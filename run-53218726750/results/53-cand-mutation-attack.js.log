@@ -1,0 +1,15 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+MUT-sort-shrink=ok:5000
+MUT-sort-grow=ok:2500
+MUT-sort-dictionary=ok:3000
+MUT-sort-kind-flip=ok:3000
+MUT-sort-holes=ok:4000
+MUT-foreach-truncate=ok:5
+MUT-map-truncate=ok:3000
+MUT-join-truncate=ok:1001
+MUT-splice-mutate=ok:5:995
+MUT-concat-spreadable-mutate=ok:6
+MUT-slice-mutate=ok:900
+MUT-from-lengthgetter=ok:1000
+MUT-push-dictionary=ok:2100

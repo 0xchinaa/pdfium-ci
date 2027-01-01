@@ -257,6 +257,14 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   pinned d8 has neither `serialize`/`deserialize` nor `structuredClone`, so probe 92 runs
   as a documented skip there and its hypotheses are only exercised in Node.
 
+- `94-cand-intl-range-segment.js` - second Intl probe: formatRange with a valueOf that
+  mutates the formatter's own options (the formatter keeps the settings it was built
+  with), PluralRules.select with a throwing valueOf followed by a working call, Segmenter
+  over a 500-deep cons rope against the flattened copy (identical 1002 segments),
+  RelativeTimeFormat with getters that change answer on every read, supportedValuesOf with
+  a toString that mutates a shared array, and a dump of the shell's `d8` object properties
+  to see whether the serialization entry point probe 92 needs is there.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

@@ -1,0 +1,10 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-globals serialize=undefined deserialize=undefined structuredClone=undefined d8=object Intl=object
+OBS-H1 reads=2 threw=null out=1,234.57
+OBS-H2 threw=null before=42 out=0.25 after=42
+OBS-H3 threw=null calls=1 sourceLen=53 out=a, b, c, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, 
+OBS-H4 compareRopeFlat=0 compareFlatRope=0 len=2001
+OBS-H5 threw=RangeError after=7
+OBS-H6 reads=1 threw=null out=1.5 resolved=en-US
+93-ok

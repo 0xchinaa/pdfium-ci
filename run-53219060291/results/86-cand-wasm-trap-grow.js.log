@@ -1,0 +1,7 @@
+[pin] provenance: rev=87117c2d8812bb59a022b39a20c7c8702b258061;args=e1ad0eb789db77cc;san=asan;v8=16.1.169.6
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-H1 trap threw=RangeError afterPages=2 byte8=171 bufferLen=131072
+OBS-H2 growThenThrow threw=TypeError oldLen=65536 afterThrowLen=131072 pages=3 newLen=196608 oldViewLen=0
+OBS-H3 storeAt=70000 byte=171
+OBS-H4 era lengths=0,0,0,0 era0 reads=,,, currentLen=327680 pages=5
+86-ok

@@ -1,0 +1,8 @@
+[pin] provenance: rev=87117c2d8812bb59a022b39a20c7c8702b258061;args=e1ad0eb789db77cc;san=asan;v8=16.1.169.6
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-shape d8=object[file,log,dom,test,promise,debugger,serializer,wasm,profiler,constants,getContinuationPreservedEmbedderDataViaAPIForTesting,terminateNow,terminate,getExtrasBindingObject,quit] proto[constructor,__defineGetter__,__defineSetter__,hasOwnProperty,__lookupGetter__,__lookupSetter__,isPrototypeOf,propertyIsEnumerable,toString,valueOf,__proto__,toLocaleString] | d8.serializer=object[serialize,deserialize] proto[constructor,__defineGetter__,__defineSetter__,hasOwnProperty,__lookupGetter__,__lookupSetter__,isPrototypeOf,propertyIsEnumerable,toString,valueOf,__proto__,toLocaleString] | global serialize=undefined
+OBS-path d8.serializer.serialize/deserialize
+OBS-H1 threw=Error cloned=no clonedLen=n/a head=n/a
+OBS-H2 threw=null clonedLen=8 head=1,2,3,4
+OBS-H3 clone(detached buffer) threw=Error
+96-ok

@@ -274,6 +274,14 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   the array, a detached buffer) plus a dump of the serializer's own method names, so an
   API change shows up as an observation rather than as a fake candidate.
 
+- `96-cand-serializer-discovery.js` - discovery plus test for the serialization entry
+  point. Probe 95 guarded on `typeof d8.serializer === 'function'` and skipped on the pin,
+  so this probe dumps the shape of `d8`, `d8.serializer` and the globals, then tries four
+  APIs in order (static serialize/deserialize on the serializer object, a constructor with
+  writeValue/releaseBuffer, the global functions, structuredClone) and runs the detach and
+  shrink hypotheses with whichever one works. On the pin it reports the real shape, which
+  is what the next probe needs.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

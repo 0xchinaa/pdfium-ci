@@ -265,6 +265,15 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   a toString that mutates a shared array, and a dump of the shell's `d8` object properties
   to see whether the serialization entry point probe 92 needs is there.
 
+- `95-cand-d8-serializer-mutation.js` - the serialization surface again, this time
+  reachable on the pins: probe 94's discovery line showed the d8 shell exposes
+  `d8.serializer`, so this probe drives `new d8.serializer()` / `writeValue` /
+  `releaseBuffer` / `d8.serializer.deserialize` when it is there and falls back to
+  `structuredClone` in Node. Same hypotheses as 92 (getter detaches or shrinks a buffer
+  mid-serialization, a view over a transferred buffer, a cyclic graph, a getter that grows
+  the array, a detached buffer) plus a dump of the serializer's own method names, so an
+  API change shows up as an observation rather than as a fake candidate.
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 

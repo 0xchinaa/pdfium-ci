@@ -1,0 +1,12 @@
+[pin] provenance: rev=ac27cdef9f6b34eb0df0842974001cc4fcca4dbc;args=e1ad0eb789db77cc;san=asan;v8=15.9.128.73
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-path d8.serializer.serialize/deserialize
+OBS-H1 acceptsTransfer=true threw=null sourceDetached=false clonedLen=16
+OBS-H1 transfer-ignored (source still 16 bytes)
+OBS-H2 threw=null clonedViewLen=32 sourceDetached=false
+OBS-H3 threw=null cycle=intact bufferLen=16
+OBS-H4 threw=null getterCalls=1 clonedLen=3 sourceLen=103
+OBS-H5 clone(proxy) threw=Error
+OBS-H6 clone(shared) threw=Error clonedLen=n/a
+OBS-H7 firstLen=16 secondLen=256 liveLen=256
+97-ok

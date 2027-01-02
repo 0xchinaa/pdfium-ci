@@ -1,0 +1,8 @@
+[pin] provenance: rev=87117c2d8812bb59a022b39a20c7c8702b258061;args=e1ad0eb789db77cc;san=asan;v8=16.1.169.6
+V8 is running with an unsupported configuration. Important subsystems are mocked or disabled, or unsupported features / modes are enabled. Bugs reported under this configuration will be considered invalid.
+OBS-H1 run(0)=0 run(1)=0 b0=17 b8=34
+OBS-H3 run(100) threw=RuntimeError
+OBS-H2 tableLen 2 -> 7 growReturn=2 callNewSlotThrew=RuntimeError
+OBS-H4 after set: run(1)=0 b0=17 b8=34
+OBS-H5 trap=RuntimeError then run(0)=0 b0=17 tableLen=7
+90-ok

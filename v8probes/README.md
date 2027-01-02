@@ -282,6 +282,14 @@ prints `CANDIDATE-<id>` only on disagreement. All of these are clean on both pin
   shrink hypotheses with whichever one works. On the pin it reports the real shape, which
   is what the next probe needs.
 
+- `97-cand-serializer-graph.js` - the full serialization hypothesis set through the
+  entry point probe 96 found: transfer list support (the shell's serialize accepts one and
+  detaches the source), a view over a transferred buffer, a cyclic graph with a resizable
+  buffer, a getter that grows the array being serialized (clone keeps the starting length),
+  a Proxy (throws), a SharedArrayBuffer (browsers throw, Node shares the memory - either
+  is accepted and the clone is checked for consistency), and the same view cloned either
+  side of a resize (each clone matches its own call).
+
 One mutation path per file on purpose: protectors are per-isolate, so the first
 invalidation would mask every later case in the same process.
 
